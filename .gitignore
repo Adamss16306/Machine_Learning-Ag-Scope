@@ -1,0 +1,26 @@
+# PyCharm
+.idea/
+*.iml
+
+# Python environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets
+download/
+data/raw/*
+data/processed/*
+
+# Trained models
+saved_models/*
+
+# Keep empty directories
+!.gitkeep
