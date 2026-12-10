@@ -16,7 +16,7 @@ __pycache__/
 
 # Datasets
 download/
-data/raw/*
+
 data/processed/*
 
 # Trained models
