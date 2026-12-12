@@ -4,6 +4,7 @@ project:
 
 data:
   path: data/raw/XAGUSD_H4.csv
+  feature_path: data/processed/xagusd_h4_features.csv
   timeframe: H4
   timestamp_unit: ms
 

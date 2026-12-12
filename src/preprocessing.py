@@ -1,4 +1,8 @@
 import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 
 def inspect_data(df):
@@ -76,3 +80,19 @@ def clean_data(df):
     df = df.sort_values("timestamp").reset_index(drop=True)
 
     return df
+
+
+def make_preprocessor(numeric, categorical):
+    """Return an unfitted transformer for use inside the model pipeline."""
+    numeric_pipeline = Pipeline([
+        ("impute", SimpleImputer(strategy="median", keep_empty_features=True)),
+        ("scale", StandardScaler()),
+    ])
+    categorical_pipeline = Pipeline([
+        ("impute", SimpleImputer(strategy="constant", fill_value="__MISSING__")),
+        ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+    ])
+    return ColumnTransformer([
+        ("numeric", numeric_pipeline, numeric),
+        ("categorical", categorical_pipeline, categorical),
+    ])
