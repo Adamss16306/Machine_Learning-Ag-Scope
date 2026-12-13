@@ -24,3 +24,7 @@ saved_models/*
 
 # Keep empty directories
 !.gitkeep
+
+# Local experiment checkpoints and prediction caches
+results/summary/part_a/checkpoints/
+results/summary/part_a/evaluations/

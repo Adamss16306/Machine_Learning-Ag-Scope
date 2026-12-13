@@ -1,0 +1,72 @@
+{
+  "protocol": "part_a_chronological_purged_expanding",
+  "run_id": "842c6a9f24f50293b106",
+  "signature": "842c6a9f24f50293b106030085dd507d70d3bb86ea036d0eec40e1d4c7c85d5b",
+  "config": {
+    "project": {
+      "name": "Ag-Scope",
+      "random_state": 42
+    },
+    "data": {
+      "path": "data/raw/XAGUSD_H4.csv",
+      "features_path": "data/processed/xagusd_h4_features.csv",
+      "timeframe": "H4",
+      "timestamp_unit": "ms"
+    },
+    "targets": {
+      "horizons": [
+        1,
+        7,
+        30
+      ]
+    },
+    "splitting": {
+      "method": "independent_blocks",
+      "start_date": "2004-01-01",
+      "train_months": 30,
+      "test_months": 6,
+      "step_months": 36,
+      "allow_incomplete_folds": false,
+      "purge_overlapping_labels": true
+    },
+    "models": [
+      "naive_bayes",
+      "decision_tree",
+      "random_forest",
+      "xgboost",
+      "svm"
+    ],
+    "evaluation": {
+      "metrics": [
+        "accuracy",
+        "precision",
+        "recall",
+        "f1",
+        "balanced_accuracy",
+        "roc_auc"
+      ]
+    },
+    "part_a": {
+      "train_fraction": 0.7,
+      "cv_folds": 5,
+      "n_jobs": 2,
+      "results_path": "results/summary/part_a"
+    }
+  },
+  "reused_predictions": false,
+  "completed_at_utc": "2026-12-13T20:50:21.058407+00:00",
+  "selected_models": {
+    "1": "svm",
+    "7": "decision_tree",
+    "30": "decision_tree"
+  },
+  "python": "3.14.3",
+  "packages": {
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.10.0",
+    "xgboost": "3.4.1",
+    "joblib": "1.6.0",
+    "matplotlib": "3.11.2"
+  }
+}
