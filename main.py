@@ -50,12 +50,23 @@ def main():
     parser.add_argument(
         "stage",
         nargs="?",
-        choices=["quality", "features"],
+        choices=["quality", "features", "part-a"],
         default="quality",
     )
 
     args = parser.parse_args()
     config = load_config()
+
+    if args.stage == "part-a":
+        from src.experiments import run_part_a
+
+        run_part_a(
+            config,
+            project_path(config["data"]["features_path"]),
+            project_path(config["part_a"]["results_path"]),
+        )
+
+        return
 
     # The existing loader expects H4 data with millisecond timestamps.
     if (

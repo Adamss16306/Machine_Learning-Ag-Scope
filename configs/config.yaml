@@ -35,3 +35,8 @@ evaluation:
     - f1
     - balanced_accuracy
     - roc_auc
+part_a:
+  train_fraction: 0.70
+  cv_folds: 5
+  n_jobs: 2
+  results_path: results/summary/part_a

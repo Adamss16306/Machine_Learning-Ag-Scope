@@ -1,3 +1,7 @@
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 import pandas as pd
 
 
@@ -76,3 +80,43 @@ def clean_data(df):
     df = df.sort_values("timestamp").reset_index(drop=True)
 
     return df
+def make_preprocessor(numeric, categorical):
+    """Create transformations fitted later inside each training pipeline."""
+
+    numeric_pipeline = Pipeline([
+        (
+            "impute",
+            SimpleImputer(
+                strategy="median",
+                keep_empty_features=True,
+            ),
+        ),
+        ("scale", StandardScaler()),
+    ])
+
+    categorical_pipeline = Pipeline([
+        (
+            "impute",
+            SimpleImputer(
+                strategy="constant",
+                fill_value="__MISSING__",
+                keep_empty_features=True,
+            ),
+        ),
+        (
+            "encode",
+            OneHotEncoder(
+                handle_unknown="ignore",
+                sparse_output=False,
+            ),
+        ),
+    ])
+
+    # Only the listed predictors are passed to the model.
+    return ColumnTransformer(
+        [
+            ("numeric", numeric_pipeline, list(numeric)),
+            ("categorical", categorical_pipeline, list(categorical)),
+        ],
+        remainder="drop",
+    )
