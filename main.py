@@ -50,12 +50,30 @@ def main():
     parser.add_argument(
         "stage",
         nargs="?",
-        choices=["quality", "features", "part-a", "importance"],
+        choices=["quality", "features", "part-a", "importance","export-models",],
         default="quality",
     )
 
     args = parser.parse_args()
     config = load_config()
+
+    if args.stage == "export-models":
+        from src.model_export import run_model_export
+
+        run_model_export(
+            config,
+            project_path(config["data"]["features_path"]),
+            project_path(config["part_a"]["results_path"]),
+            project_path(
+                config["feature_importance"]["results_path"]
+            ),
+            project_path(
+                config["model_export"]["output_path"]
+            ),
+        )
+
+        return
+
     if args.stage == "importance":
         from src.visualization import run_feature_importance
 

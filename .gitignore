@@ -28,3 +28,8 @@ saved_models/*
 # Local experiment checkpoints and prediction caches
 results/summary/part_a/checkpoints/
 results/summary/part_a/evaluations/
+
+
+# Final Part A exports
+!saved_models/part_a/
+!saved_models/part_a/**

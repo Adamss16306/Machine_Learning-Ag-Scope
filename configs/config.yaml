@@ -45,3 +45,6 @@ feature_importance:
   n_repeats: 5
   block_size: 5
   results_path: results/summary/feature_importance
+
+model_export:
+  output_path: saved_models/part_a
