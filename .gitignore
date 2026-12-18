@@ -21,6 +21,8 @@ data/processed/*
 
 # Trained models
 saved_models/*
+!saved_models/*.joblib
+!saved_models/model_manifest.csv
 
 # Keep empty directories
 !.gitkeep
