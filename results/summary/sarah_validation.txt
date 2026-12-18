@@ -1,0 +1,11 @@
+Sarah's deliverable verification
+Date: 2026-12-18
+Python: 3.12.16
+Data quality: 37,797 raw; 19,064 accepted within 2015–2026; no missing cells, OHLC violations, negative volume or duplicate timestamps.
+EDA: 27 notebook cells, 9 code cells executed in-process via IPython; no error outputs. Eight chart files and EDA summaries verified.
+Features: 19,028 rows (36-bar warm-up), 19,022 / 18,998 / 18,893 known labels for 1 / 7 / 30 days.
+Model bundles: 15 actual time-series fast-grid demonstration bundles + one generic Iris example.
+Test command: python -m pytest -q
+Final result: 9 passed, 2 dependency deprecation warnings, 11.28 seconds.
+Tests include real dataset diagnostics, synthetic invalid bars, calendar labels and causality, purged chronological splits, all 15 loaded time-series bundles, Streamlit AppTest navigation and generic prediction form, and generic training/prediction.
+A public Streamlit Community Cloud deployment, actual external browser upload interaction, and full team Part A/Part B experiments were not performed. See README.md for instructions.

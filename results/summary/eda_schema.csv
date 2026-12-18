@@ -1,0 +1,7 @@
+column,dtype,missing
+timestamp,"datetime64[ns, UTC]",0
+open,float64,0
+high,float64,0
+low,float64,0
+close,float64,0
+volume,float64,0

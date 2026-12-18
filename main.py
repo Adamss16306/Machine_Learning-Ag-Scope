@@ -1,0 +1,361 @@
+import argparse
+import hashlib
+import io
+import sys
+from pathlib import Path
+import joblib
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import streamlit as st
+from sklearn.model_selection import StratifiedKFold, train_test_split
+
+from src import CLEAN, DATA_PATH, FEATURE_DATA, HORIZONS, MODELS_DIR, SEED
+from src.data_loader import clean_bars, read_clean, run_data_quality, save_table
+from src.data_splitter import course_split, expanding_cv
+from src.evaluation import prediction_frame
+from src.feature_engineering import FEATURES, build_features
+from src.models import MODEL_NAMES, make_pipeline
+from src.target_engineering import add_targets, horizon_frame
+from src.training import evaluation_payload, fit_bundle, predict, train_course_model
+from src.tuning import tune
+from src.visualization import importance_plot
+
+APP_JOBS = 1
+APP_FAST_GRID = True
+
+
+def csv_id(content):
+    return hashlib.sha256(content).hexdigest()[:16]
+
+
+@st.cache_data(show_spinner=False)
+def prepare_silver(content):
+    bars = clean_bars(io.BytesIO(content))
+    features = build_features(bars)
+    if features.empty:
+        raise ValueError("Upload at least 37 clean bars dated from 2015 onward.")
+    return features, add_targets(features, bars)
+
+
+@st.cache_resource(show_spinner=False)
+def load_saved(path, updated_at):
+    return joblib.load(path)
+
+
+def display_bundle(bundle):
+    if bundle.get("source_run") == "app-smoke-fast-grid":
+        st.info("Verified app-ready model • 5 chronological CV folds • one candidate per model (fast grid). Not the team’s final tuned Part A result.")
+    st.write("Best parameters")
+    st.json(bundle["params"])
+    if "test_start" in bundle:
+        st.caption(
+            f"Evaluation test: {bundle['test_start']} through {bundle['test_end']}."
+        )
+    cv_labels = {
+        "mean_test_accuracy": "Mean accuracy", "std_test_accuracy": "Accuracy SD",
+        "mean_test_f1": "Mean F1", "std_test_f1": "F1 SD",
+    }
+    st.subheader("Cross-validation")
+    st.dataframe(pd.DataFrame([bundle["cv"]]).rename(columns=cv_labels), hide_index=True)
+    st.subheader("Test metrics")
+    cols = st.columns(3)
+    for col, key, title in zip(cols, ["accuracy", "f1", "roc_auc"], ["Accuracy", "F1", "ROC AUC"]):
+        value = bundle["metrics"].get(key)
+        col.metric(title, f"{value:.3f}" if value is not None and np.isfinite(value) else "N/A")
+    st.dataframe(pd.DataFrame([bundle["metrics"]]), hide_index=True)
+
+    left, right = st.columns(2)
+    cm = bundle["confusion"]
+    matrix = np.array([[cm["tn"], cm["fp"]], [cm["fn"], cm["tp"]]])
+    fig, ax = plt.subplots(figsize=(4, 3))
+    ax.imshow(matrix, cmap="Blues")
+    for i, j in np.ndindex(matrix.shape):
+        ax.text(j, i, str(matrix[i, j]), ha="center", va="center",
+                color="white" if matrix[i, j] > matrix.max() / 2 else "black")
+    ax.set(title="Confusion matrix", xlabel="Predicted class", ylabel="True class",
+           xticks=[0, 1], yticks=[0, 1])
+    left.pyplot(fig)
+    plt.close(fig)
+
+    roc = bundle["roc"]
+    if roc is None:
+        right.info("ROC AUC requires two classes in the test set.")
+    else:
+        fig, ax = plt.subplots(figsize=(4, 3))
+        ax.plot(roc["fpr"], roc["tpr"], label=f"AUC = {bundle['metrics']['roc_auc']:.3f}")
+        ax.plot([0, 1], [0, 1], "--", color="gray")
+        ax.set(title="Test ROC", xlabel="False positive rate", ylabel="True positive rate")
+        ax.legend()
+        fig.tight_layout()
+        right.pyplot(fig)
+        plt.close(fig)
+
+    with st.expander("Feature importance"):
+        fig = importance_plot(bundle["importance"], bundle["model"])
+        st.pyplot(fig)
+        plt.close(fig)
+        st.dataframe(bundle["importance"], hide_index=True)
+
+
+def silver_training(labeled, model):
+    trained = {}
+    for horizon in HORIZONS:
+        train, test, _ = course_split(horizon_frame(labeled, horizon))
+        cv = list(expanding_cv(train, 5))
+        artifact = train_course_model(
+            train, test, cv, model, horizon, APP_FAST_GRID, n_jobs=APP_JOBS,
+        )
+        bundle = evaluation_payload(artifact, test[FEATURES], test["y"], APP_JOBS, importance_sample=256 if model == "SVM" else None)
+        bundle.update({"test_start": test["timestamp"].min(), "test_end": test["timestamp"].max(), "source_run": "app-smoke-fast-grid"})
+        trained[horizon] = bundle
+    return trained
+
+
+def show_silver(model, action):
+    dataset_choices = ["Repository XAGUSD dataset", "Upload CSV"] if DATA_PATH.is_file() else ["Upload CSV"]
+    dataset = st.selectbox("Dataset", dataset_choices)
+    if dataset == "Upload CSV":
+        upload = st.file_uploader("OHLCV CSV", type="csv", key="silver_upload")
+        content = upload.getvalue() if upload else None
+    else:
+        content = DATA_PATH.read_bytes()
+
+    features = None
+    labeled = None
+    if content is not None:
+        features, labeled = prepare_silver(content)
+
+    if features is not None:
+        with st.expander("Dataset preview & exploratory analysis"):
+            bars = clean_bars(io.BytesIO(content))
+            a, b, c = st.columns(3)
+            a.metric("Usable bars", f"{len(bars):,}")
+            b.metric("First bar", str(bars.timestamp.min().date()))
+            c.metric("Last bar", str(bars.timestamp.max().date()))
+            st.line_chart(bars.set_index("timestamp")[["close"]])
+            st.dataframe(bars.tail(10), hide_index=True)
+            if dataset == "Repository XAGUSD dataset":
+                from src import OUT
+                for figure in ("eda_class_balance.png", "eda_distribution_and_annual.png", "eda_autocorrelation.png", "eda_seasonality.png", "eda_regimes.png", "eda_correlation.png"):
+                    if (OUT / figure).exists():
+                        st.image(str(OUT / figure), use_container_width=True)
+
+    if action == "Train":
+        if labeled is None:
+            st.info("Select or upload an OHLCV CSV to train.")
+            return
+        key = ("silver", model, csv_id(content))
+        if st.button("Train three horizons", type="primary"):
+            with st.spinner("Training and evaluating three horizons…"):
+                st.session_state["silver_result"] = (key, silver_training(labeled, model))
+        saved = st.session_state.get("silver_result")
+        if not saved or saved[0] != key:
+            return
+        bundles = saved[1]
+    else:
+        bundles = {}
+        for horizon in HORIZONS:
+            path = MODELS_DIR / f"{horizon}d_{model}.joblib"
+            if not path.is_file():
+                st.info(f"No saved bundle for {model} ({horizon} days). Select Train, or run the full Part A and export-models stages.")
+                return
+            bundles[horizon] = load_saved(str(path), path.stat().st_mtime_ns)
+        st.caption("Metrics come from the saved model’s original chronological test—not the current upload. Demo bundles are labeled below; replace with the team’s final exports for submission.")
+
+    st.subheader("Predict three horizons")
+    if features is not None:
+        timestamp_options = features["timestamp"].iloc[::-1].tolist()
+        selected = st.selectbox("Bar closing timestamp (UTC)", timestamp_options)
+        row = features.loc[features["timestamp"].eq(selected), FEATURES]
+        st.caption("For historical timestamps, this is an illustrative prediction with the selected fitted model, not a historical out-of-sample backtest.")
+        results = []
+        for horizon, bundle in bundles.items():
+            label, prob = predict(bundle, row)
+            results.append({
+                "horizon_days": horizon, "direction": "Up" if label[0] else "Down",
+                "probability_up": float(prob[0]),
+            })
+        st.dataframe(pd.DataFrame(results), hide_index=True)
+    else:
+        st.info("Upload OHLCV bars to predict at a timestamp.")
+
+    for tab, horizon in zip(st.tabs([f"{h} days" for h in HORIZONS]), HORIZONS):
+        with tab:
+            display_bundle(bundles[horizon])
+
+
+def normalize_generic(raw, target):
+    X = raw.drop(columns=target).copy()
+    if not len(X.columns):
+        raise ValueError("Select a target with at least one other feature column.")
+    numeric = X.select_dtypes(include=[np.number]).columns.tolist()
+    categorical = [column for column in X if column not in numeric]
+    X[numeric] = X[numeric].replace([np.inf, -np.inf], np.nan)
+    for column in categorical:
+        X[column] = X[column].map(lambda value: str(value) if pd.notna(value) else np.nan)
+    return X, numeric, categorical
+
+
+def generic_training(raw, target, positive, name, feature_columns):
+    raw = raw.loc[raw[target].notna(), [*feature_columns, target]].reset_index(drop=True)
+    X, numeric, categorical = normalize_generic(raw, target)
+    target_values = raw[target].astype(str)
+    y = target_values.eq(positive).astype(int)
+    negative = target_values.loc[y.eq(0)].iloc[0]
+    Xtr, Xte, ytr, yte = train_test_split(
+        X, y, test_size=.30, stratify=y, random_state=SEED
+    )
+    if ytr.value_counts().min() < 5 or yte.nunique() != 2:
+        raise ValueError("Each class needs at least five training rows and a test example.")
+    splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    cv = list(splitter.split(Xtr, ytr))
+    pipeline = make_pipeline(name, numeric, categorical)
+    params, grid = tune(pipeline, name, Xtr, ytr, cv, APP_FAST_GRID, APP_JOBS)
+    bundle = fit_bundle(pipeline, params, name, Xtr, ytr, cv[-1], APP_JOBS)
+    labels, prob = predict(bundle, Xte)
+    predictions = prediction_frame(
+        pd.DataFrame({"timestamp": yte.index, "y": yte.to_numpy()}), labels, prob
+    )
+    artifact = {"bundle": bundle, "predictions": predictions, "grid": grid}
+    result = evaluation_payload(artifact, Xte, yte, APP_JOBS)
+    result.update({
+        "mode": "generic", "target": target, "positive": positive, "negative": negative,
+        "numeric": numeric, "categorical": categorical,
+        "numeric_defaults": {
+            column: float(Xtr[column].median()) if Xtr[column].notna().any() else 0.0
+            for column in numeric
+        },
+        "category_defaults": {
+            column: str(Xtr[column].mode().iloc[0]) if Xtr[column].notna().any() else ""
+            for column in categorical
+        },
+    })
+    return result
+
+
+def generic_predict_form(bundle):
+    with st.form("generic_prediction"):
+        st.subheader("Enter feature values")
+        values = {}
+        for column in bundle["features"]:
+            if column in bundle["numeric"]:
+                values[column] = st.number_input(
+                    column, value=bundle["numeric_defaults"][column],
+                    key=f"numeric_{column}",
+                )
+            else:
+                value = st.text_input(
+                    column, value=bundle["category_defaults"][column],
+                    key=f"category_{column}",
+                )
+                values[column] = value if value else np.nan
+        submitted = st.form_submit_button("Predict")
+    if submitted:
+        labels, probabilities = predict(bundle, pd.DataFrame([values]))
+        predicted = bundle["positive"] if labels[0] else bundle["negative"]
+        st.write(f"Predicted {bundle['target']}: **{predicted}**")
+        st.metric(f"Probability of {bundle['positive']}", f"{probabilities[0]:.1%}")
+
+
+def show_generic(name, action):
+    if action == "Load saved":
+        options = sorted(MODELS_DIR.glob("generic_*.joblib"))
+        if not options:
+            st.info("No generic model is installed. Train one and export its joblib file.")
+            return
+        path = st.selectbox("Saved generic model", options, format_func=lambda p: p.name)
+        bundle = load_saved(str(path), path.stat().st_mtime_ns)
+        if bundle.get("mode") != "generic":
+            raise ValueError("The selected file is not a generic model bundle.")
+    else:
+        upload = st.file_uploader("Generic classification CSV", type="csv", key="generic_upload")
+        if upload is None:
+            return
+        content = upload.getvalue()
+        raw = pd.read_csv(io.BytesIO(content))
+        targets = [column for column in raw if raw[column].dropna().astype(str).nunique() == 2]
+        if not targets:
+            raise ValueError("The CSV needs a target column with exactly two observed classes.")
+        target = st.selectbox("Binary target", targets)
+        positive = st.selectbox("Positive class", sorted(raw[target].dropna().astype(str).unique()))
+        possible_features = [column for column in raw if column != target]
+        selected = st.multiselect("Predictor columns", possible_features, default=possible_features)
+        if not selected:
+            st.info("Select at least one predictor.")
+            return
+        key = ("generic", csv_id(content), name, target, positive, tuple(selected))
+        if st.button("Train generic model", type="primary"):
+            with st.spinner("Running stratified cross-validation…"):
+                trained = generic_training(raw, target, positive, name, selected)
+                st.session_state["generic_result"] = (key, trained)
+        saved = st.session_state.get("generic_result")
+        if not saved or saved[0] != key:
+            return
+        bundle = saved[1]
+        export = io.BytesIO()
+        joblib.dump(bundle, export, compress=3)
+        st.download_button("Download trained model", export.getvalue(), f"generic_{name}.joblib")
+    if bundle.get("source_run") == "generic-iris-example":
+        st.caption("Built-in example: scikit-learn Iris data, versicolor vs virginica. Train with your own CSV for other targets.")
+    st.caption(f"Model: {bundle['model']} | Class 0: {bundle['negative']} | Class 1: {bundle['positive']}")
+    display_bundle(bundle)
+    generic_predict_form(bundle)
+
+
+def run_app():
+    st.set_page_config(page_title="Ag-Scope | Silver Direction", page_icon="📈", layout="wide")
+    st.title("Ag-Scope")
+    st.caption("Silver market analysis · 4-hour OHLCV · Binary direction classification")
+    st.sidebar.header("Analysis settings")
+    st.sidebar.caption("Class 1 = Up · Class 0 = Down or unchanged")
+    st.info("Academic historical-data experiment, not investment advice. Predictions are model estimates, not guarantees.")
+    mode = st.sidebar.radio("Mode", ["Time-series mode", "Generic tabular mode"])
+    action = st.sidebar.radio("Model source", ["Load saved", "Train"])
+    name = None
+    if mode == "Time-series mode" or action == "Train":
+        name = st.sidebar.selectbox("Model", MODEL_NAMES, index=MODEL_NAMES.index("DecisionTree"))
+    try:
+        if mode == "Time-series mode":
+            show_silver(name, action)
+        else:
+            show_generic(name, action)
+    except (ValueError, KeyError, OSError, pd.errors.ParserError) as exc:
+        st.error(str(exc))
+
+def run_features():
+    bars = read_clean()
+    features = build_features(bars)
+    if features.empty:
+        raise ValueError("The data must contain more than 36 usable bars.")
+    save_table(add_targets(features, bars), FEATURE_DATA)
+
+
+def run_cli(argv):
+    from src.experiments import run_part_a, run_part_b
+    from src.training import export_models, export_demo_models
+    from src.visualization import run_eda, run_importance
+
+    stages = {
+        "quality": run_data_quality,
+        "eda": run_eda,
+        "features": run_features,
+        "part-a": run_part_a,
+        "part-b": run_part_b,
+        "importance": run_importance,
+        "export-models": export_models,
+        "demo-models": export_demo_models,
+    }
+
+    parser = argparse.ArgumentParser(description="Run an XAGUSD project stage.")
+    parser.add_argument("stage", choices=stages)
+    args = parser.parse_args(argv)
+    stages[args.stage]()
+
+
+if __name__ == "__main__":
+    from streamlit.runtime.scriptrunner import get_script_run_ctx
+    if get_script_run_ctx(suppress_warning=True) is not None:
+        run_app()
+    else:
+        run_cli(sys.argv[1:])
