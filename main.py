@@ -50,12 +50,25 @@ def main():
     parser.add_argument(
         "stage",
         nargs="?",
-        choices=["quality", "features", "part-a"],
+        choices=["quality", "features", "part-a", "importance"],
         default="quality",
     )
 
     args = parser.parse_args()
     config = load_config()
+    if args.stage == "importance":
+        from src.visualization import run_feature_importance
+
+        run_feature_importance(
+            config,
+            project_path(config["data"]["features_path"]),
+            project_path(config["part_a"]["results_path"]),
+            project_path(
+                config["feature_importance"]["results_path"]
+            ),
+        )
+
+        return
 
     if args.stage == "part-a":
         from src.experiments import run_part_a
