@@ -1,126 +1,287 @@
-from itertools import combinations
+"""Prediction tables, binary metrics, and past-only baseline signals."""
+
+from numbers import Integral
+
 import numpy as np
 import pandas as pd
+
 from sklearn.metrics import (
- accuracy_score, balanced_accuracy_score, confusion_matrix, f1_score,
- matthews_corrcoef, precision_score, recall_score, roc_auc_score,
+    accuracy_score,
+    balanced_accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
 )
-from src import SEED
-from src.models import MODEL_NAMES
-WINDOWS = ("expanding", "rolling")
 
-BASELINES = ("AlwaysUp", "TrainMajority", "PreviousPeriod")
+from src.feature_engineering import FEATURES
 
-def metric_row(y, prediction, probability):
-    return {
-        "n": len(y),
-        "accuracy": accuracy_score(y, prediction),
-        "balanced_accuracy": balanced_accuracy_score(y, prediction),
-        "f1": f1_score(y, prediction, zero_division=0),
-        "mcc": matthews_corrcoef(y, prediction),
-        "precision": precision_score(y, prediction, zero_division=0),
-        "recall": recall_score(y, prediction, zero_division=0),
-        "roc_auc": roc_auc_score(y, probability) if np.unique(y).size == 2 else np.nan,
-    }
 
-def prediction_frame(test, label, probability, **metadata):
-    return pd.DataFrame({
-        "timestamp": test["timestamp"].to_numpy(),
-        "y": test["y"].to_numpy(),
-        "prediction": label,
-        "probability": probability,
-        **metadata,
-    })
+BASELINES = (
+    "always_up",
+    "train_majority",
+    "previous_period",
+)
 
-def evaluate_predictions(frame):
-    return metric_row(frame["y"], frame["prediction"], frame["probability"])
 
-def baseline_predictions(train, test, **metadata):
-    majority = int(train["y"].mean() >= 0.5)
-    labels = {
-        "AlwaysUp": np.ones(len(test), dtype=int),
-        "TrainMajority": np.full(len(test), majority, dtype=int),
-        "PreviousPeriod": test["previous"].fillna(majority).to_numpy(dtype=int),
-    }
-    return pd.concat([
-        prediction_frame(test, values, values.astype(float), model=name, **metadata)
-        for name, values in labels.items()
-    ], ignore_index=True)
+def _binary(values, name):
+    array = np.asarray(values)
 
-def confusion_values(y, predictions):
-    tn, fp, fn, tp = confusion_matrix(y, predictions, labels=[0, 1]).ravel()
-    return dict(tn=int(tn), fp=int(fp), fn=int(fn), tp=int(tp))
-
-def summarize(predictions, keys):
-    rows = []
-    for group_keys, group in predictions.groupby(keys, sort=True):
-        rows.append({**dict(zip(keys, group_keys)), **evaluate_predictions(group)})
-    return pd.DataFrame(rows)
-
-def year_selection(predictions):
-    model_predictions = predictions.loc[predictions["model"].isin(MODEL_NAMES)]
-    choices, selected = [], []
-    for horizon, group in model_predictions.groupby("horizon"):
-        for year in sorted(group["year"].unique()):
-            # The selection decision is made at January 1 UTC.
-            boundary = pd.Timestamp(year=int(year), month=1, day=1, tz="UTC")
-            history = group.loc[group["year"].lt(year) & group["target_time"].lt(boundary)]
-            if history.empty:
-                choices.append({
-                    "horizon": horizon, "year": year, "status": "No prior OOS history",
-                })
-                continue
-            ranking = summarize(history, ["window", "model"]).sort_values(
-                ["f1", "accuracy", "window", "model"],
-                ascending=[False, False, True, True],
-            )
-            choice = ranking.iloc[0]
-            mask = (
-                group["year"].eq(year)
-                & group["window"].eq(choice["window"])
-                & group["model"].eq(choice["model"])
-            )
-            current = group.loc[mask]
-            choices.append({
-                "horizon": horizon, "year": year, "status": "Selected",
-                "window": choice["window"], "model": choice["model"],
-                "prior_n": choice["n"], "prior_f1": choice["f1"],
-                **evaluate_predictions(current),
-            })
-            selected.append(current)
-    selected_predictions = pd.concat(selected, ignore_index=True) if selected else pd.DataFrame()
-    return pd.DataFrame(choices), selected_predictions
-
-def bootstrap_comparisons(predictions, iterations=2000):
-    rng = np.random.default_rng(SEED)
-    rows = []
-    subset = predictions.loc[predictions["model"].isin(MODEL_NAMES)].copy()
-    subset["correct"] = subset["prediction"].eq(subset["y"]).astype(int)
-    for horizon, group in subset.groupby("horizon"):
-        wide = group.pivot(
-            index=["fold", "timestamp"], columns=["window", "model"], values="correct"
+    if array.ndim != 1 or len(array) == 0:
+        raise ValueError(
+            f"{name} must be a nonempty one-dimensional array."
         )
-        if wide.isna().any().any():
-            raise ValueError("Every comparison requires aligned OOS predictions.")
-        blocks = wide.groupby(level="fold").sum()
-        sizes = wide.groupby(level="fold").size().to_numpy()
-        draw = rng.integers(0, len(sizes), size=(iterations, len(sizes)))
-        totals = sizes[draw].sum(axis=1)
-        pairs = [
-            ((window, a), (window, b))
-            for window in WINDOWS
-            for a, b in combinations(MODEL_NAMES, 2)
-        ]
-        pairs.extend((("expanding", name), ("rolling", name)) for name in MODEL_NAMES)
-        for a, b in pairs:
-            differences = (blocks[a] - blocks[b]).to_numpy()
-            samples = differences[draw].sum(axis=1) / totals
-            lower, upper = np.quantile(samples, [.025, .975])
-            rows.append({
-                "horizon": horizon, "window_a": a[0], "model_a": a[1],
-                "window_b": b[0], "model_b": b[1], "n": int(sizes.sum()),
-                "blocks": len(sizes), "bootstrap_draws": iterations,
-                "accuracy_diff_a_minus_b": differences.sum() / sizes.sum(),
-                "ci_95_low": lower, "ci_95_high": upper,
-            })
-    return pd.DataFrame(rows)
+
+    series = pd.Series(array)
+
+    if series.isna().any() or not series.isin([0, 1]).all():
+        raise ValueError(
+            f"{name} must contain known binary labels."
+        )
+
+    return series.to_numpy(dtype=int)
+
+
+def _scores(values, length):
+    array = np.asarray(values, dtype=float)
+
+    if (
+        array.ndim != 1
+        or len(array) != length
+        or not np.isfinite(array).all()
+    ):
+        raise ValueError(
+            "Scores must be finite and match the prediction rows."
+        )
+
+    return array
+
+
+def prediction_frame(
+    frame, predicted, scores, model, horizon, score_type
+):
+    """Store predictions, true outcomes, and their timing."""
+
+    truth = _binary(frame["y"], "y")
+    predicted = _binary(predicted, "predicted")
+
+    if len(predicted) != len(truth):
+        raise ValueError(
+            "Prediction count does not match the input rows."
+        )
+
+    scores = _scores(scores, len(truth))
+
+    result = frame[
+        ["decision_time", "target_time", "y"]
+    ].copy()
+
+    result = result.reset_index(drop=True).rename(
+        columns={"y": "y_true"}
+    )
+
+    result["y_true"] = truth
+    result["y_pred"] = predicted
+    result["score"] = scores
+    result["score_type"] = score_type
+    result["model"] = model
+    result["horizon_days"] = horizon
+
+    return result
+
+
+def model_predictions(bundle, test):
+    """Predict with a fitted checkpoint without fitting anything."""
+
+    if list(bundle["features"]) != list(FEATURES):
+        raise ValueError(
+            "Checkpoint predictors do not match the project feature list."
+        )
+
+    pipeline = bundle["pipeline"]
+
+    if not np.array_equal(pipeline.classes_, [0, 1]):
+        raise ValueError(
+            "The model must be fitted on binary labels 0 and 1."
+        )
+
+    X = test[FEATURES]
+    predicted = pipeline.predict(X)
+
+    if hasattr(pipeline, "decision_function"):
+        scores = pipeline.decision_function(X)
+        score_type = "decision_function"
+    else:
+        scores = pipeline.predict_proba(X)[:, 1]
+        score_type = "probability"
+
+    return prediction_frame(
+        test,
+        predicted,
+        scores,
+        bundle["model_name"],
+        bundle["horizon_days"],
+        score_type,
+    )
+
+
+def evaluate_predictions(predictions):
+    """Calculate metrics for one model/horizon prediction table."""
+
+    truth = _binary(
+        predictions["y_true"], "y_true"
+    )
+    predicted = _binary(
+        predictions["y_pred"], "y_pred"
+    )
+
+    if len(truth) != len(predicted):
+        raise ValueError(
+            "True and predicted label counts do not match."
+        )
+
+    scores = _scores(predictions["score"], len(truth))
+    both_classes = len(np.unique(truth)) == 2
+
+    tn, fp, fn, tp = confusion_matrix(
+        truth,
+        predicted,
+        labels=[0, 1],
+    ).ravel()
+
+    return {
+        "n_rows": len(truth),
+        "n_up": int(truth.sum()),
+        "accuracy": float(
+            accuracy_score(truth, predicted)
+        ),
+        "precision": float(
+            precision_score(
+                truth, predicted, zero_division=0
+            )
+        ),
+        "recall": float(
+            recall_score(
+                truth, predicted, zero_division=0
+            )
+        ),
+        "f1": float(
+            f1_score(
+                truth, predicted, zero_division=0
+            )
+        ),
+        "balanced_accuracy": (
+            float(balanced_accuracy_score(truth, predicted))
+            if both_classes else np.nan
+        ),
+        "roc_auc": (
+            float(roc_auc_score(truth, scores))
+            if both_classes else np.nan
+        ),
+        "tn": int(tn),
+        "fp": int(fp),
+        "fn": int(fn),
+        "tp": int(tp),
+    }
+
+
+def baseline_predictions(train, test, history, horizon):
+    """Build baseline signals without using test outcomes."""
+
+    if (
+        isinstance(horizon, bool)
+        or not isinstance(horizon, Integral)
+        or horizon <= 0
+    ):
+        raise ValueError(
+            "horizon must be a positive integer number of days."
+        )
+
+    train_y = _binary(
+        train["y"], "training labels"
+    )
+
+    # Resolve a training-majority tie in favor of UP.
+    majority = int(train_y.sum() * 2 >= len(train_y))
+
+    dates = pd.DatetimeIndex(
+        pd.to_datetime(
+            history["decision_time"], utc=True
+        )
+    )
+
+    if (
+        dates.hasnans
+        or not dates.is_monotonic_increasing
+        or not dates.is_unique
+    ):
+        raise ValueError(
+            "Historical decision times must be present, sorted, and unique."
+        )
+
+    past_close = pd.to_numeric(
+        history["close"], errors="raise"
+    ).to_numpy(dtype=float)
+
+    current_close = pd.to_numeric(
+        test["close"], errors="raise"
+    ).to_numpy(dtype=float)
+
+    for prices in (past_close, current_close):
+        if (
+            not np.isfinite(prices).all()
+            or (prices <= 0).any()
+        ):
+            raise ValueError(
+                "Baseline prices must be finite and positive."
+            )
+
+    # Look backward by the horizon from each current decision time.
+    requested = pd.DatetimeIndex(
+        pd.to_datetime(
+            test["decision_time"], utc=True
+        )
+    ) - pd.Timedelta(days=int(horizon))
+
+    # Choose the last historical close at or before that past time.
+    positions = dates.searchsorted(
+        requested, side="right"
+    ) - 1
+
+    available = positions >= 0
+
+    # Fall back to training majority when history is insufficient.
+    previous = np.full(
+        len(test), majority, dtype=int
+    )
+
+    previous[available] = (
+        current_close[available]
+        > past_close[positions[available]]
+    ).astype(int)
+
+    signals = {
+        "always_up": np.ones(
+            len(test), dtype=int
+        ),
+        "train_majority": np.full(
+            len(test), majority, dtype=int
+        ),
+        "previous_period": previous,
+    }
+
+    return pd.concat(
+        [
+            prediction_frame(
+                test,
+                labels,
+                labels.astype(float),
+                name,
+                horizon,
+                "binary_signal",
+            )
+            for name, labels in signals.items()
+        ],
+        ignore_index=True,
+    )

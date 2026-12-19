@@ -21,8 +21,22 @@ data/processed/*
 
 # Trained models
 saved_models/*
-!saved_models/*.joblib
-!saved_models/model_manifest.csv
 
 # Keep empty directories
 !.gitkeep
+
+# Local experiment checkpoints and prediction caches
+results/summary/part_a/checkpoints/
+results/summary/part_a/evaluations/
+
+
+# Final Part A exports
+!saved_models/part_a/
+!saved_models/part_a/**
+!saved_models/*.joblib
+!saved_models/model_manifest.csv
+results/summary/dashboard/
+.venv-*/
+
+results/summary/part_b/checkpoints/
+results/summary/part_b/walk_forward_predictions.csv

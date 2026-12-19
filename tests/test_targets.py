@@ -1,24 +1,141 @@
-import numpy as np
+"""Checks for calendar-based direction labels."""
+
+import unittest
+
 import pandas as pd
-from src.target_engineering import add_targets, horizon_frame
-from src.feature_engineering import FEATURES, build_features
+from pandas.testing import assert_frame_equal
 
-def test_calendar_horizon_weekend_and_equal_prices():
-    dates=pd.to_datetime(["2020-01-03 20:00", "2020-01-05 20:00", "2020-01-06 00:00"], utc=True)
-    bars=pd.DataFrame({"timestamp":dates,"close":[10.,10.,11.]})
-    labeled=add_targets(bars[["timestamp"]],bars)
-    assert labeled.loc[0,"target_time_1"] == dates[1]
-    assert labeled.loc[0,"label_1"] == 0
-    assert pd.isna(labeled.loc[2,"label_1"])
-    assert labeled["label_30"].isna().all()
-    assert horizon_frame(labeled,1).y.tolist() == [0]
+from src.target_engineering import add_targets
 
-def test_features_are_causal():
-    n=100
-    dates=pd.date_range("2020-01-01",periods=n,freq="4h",tz="UTC")
-    close=20+np.arange(n)*.01
-    bars=pd.DataFrame({"timestamp":dates,"open":close,"low":close-.1,"high":close+.1,"close":close,"volume":100.})
-    first=build_features(bars.iloc[:80])
-    long=build_features(bars)
-    pd.testing.assert_frame_equal(first,long.iloc[:len(first)].reset_index(drop=True))
-    assert first.columns.tolist()==["timestamp",*FEATURES]
+
+def make_bars(times, prices):
+    return pd.DataFrame({
+        "timestamp": pd.to_datetime(times, utc=True),
+        "close": prices,
+    })
+
+
+class TestTargets(unittest.TestCase):
+    def test_up_down_equal_and_unknown(self):
+        bars = make_bars(
+            [
+                "2026-01-01",
+                "2026-01-02",
+                "2026-01-03",
+                "2026-01-04",
+            ],
+            [10.0, 12.0, 9.0, 9.0],
+        )
+
+        result = add_targets(bars, horizons=(1,))
+
+        # Check rising, falling, and equal future prices.
+        self.assertEqual(
+            result["label_1"].iloc[:3].tolist(),
+            [1, 0, 0],
+        )
+
+        # The last candle has no future outcome.
+        self.assertTrue(
+            pd.isna(result["label_1"].iloc[-1])
+        )
+        self.assertTrue(
+            pd.isna(result["target_time_1"].iloc[-1])
+        )
+
+    def test_gap_uses_next_available_close(self):
+        bars = make_bars(
+            ["2026-01-02 16:00", "2026-01-05 00:00"],
+            [10.0, 12.0],
+        )
+
+        result = add_targets(bars, horizons=(1,))
+
+        # The requested horizon falls inside a gap.
+        self.assertEqual(result.loc[0, "label_1"], 1)
+
+        self.assertEqual(
+            result.loc[0, "target_time_1"],
+            pd.Timestamp("2026-01-05 04:00", tz="UTC"),
+        )
+
+    def test_horizon_starts_at_current_close(self):
+        bars = make_bars(
+            [
+                "2026-01-01 00:00",
+                "2026-01-01 20:00",
+                "2026-01-02 04:00",
+            ],
+            [10.0, 5.0, 15.0],
+        )
+
+        result = add_targets(bars, horizons=(1,))
+
+        self.assertEqual(
+            result.loc[0, "decision_time"],
+            pd.Timestamp("2026-01-01 04:00", tz="UTC"),
+        )
+
+        # Jan 2 at 00:00 is before the requested Jan 2 at 04:00.
+        self.assertEqual(
+            result.loc[0, "target_time_1"],
+            pd.Timestamp("2026-01-02 08:00", tz="UTC"),
+        )
+
+        self.assertEqual(result.loc[0, "label_1"], 1)
+
+    def test_separate_calendar_horizons(self):
+        bars = make_bars(
+            pd.date_range(
+                "2026-01-01",
+                periods=31,
+                freq="D",
+                tz="UTC",
+            ),
+            list(range(1, 32)),
+        )
+
+        result = add_targets(bars)
+
+        for horizon, count in ((1, 30), (7, 24), (30, 1)):
+            with self.subTest(horizon=horizon):
+                self.assertEqual(
+                    result[f"label_{horizon}"].notna().sum(),
+                    count,
+                )
+
+                self.assertEqual(
+                    result.loc[0, f"label_{horizon}"],
+                    1,
+                )
+
+                self.assertEqual(
+                    result.loc[0, f"target_time_{horizon}"],
+                    pd.Timestamp("2026-01-01 04:00", tz="UTC")
+                    + pd.Timedelta(days=horizon),
+                )
+
+    def test_original_data_and_index_are_preserved(self):
+        bars = make_bars(
+            ["2026-01-01", "2026-01-02"],
+            [10.0, 11.0],
+        )
+
+        bars.index = [20, 40]
+        original = bars.copy(deep=True)
+
+        result = add_targets(bars)
+
+        assert_frame_equal(bars, original)
+
+        self.assertEqual(result.index.tolist(), [20, 40])
+        self.assertEqual(len(result), len(bars))
+
+    def test_invalid_time_order_is_rejected(self):
+        bars = make_bars(
+            ["2026-01-02", "2026-01-01"],
+            [10.0, 11.0],
+        )
+
+        with self.assertRaises(ValueError):
+            add_targets(bars)

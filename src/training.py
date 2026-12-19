@@ -1,142 +1,258 @@
+"""Fit models and resume completed model/horizon checkpoints."""
+
+import hashlib
+import json
 import os
+import platform
+
+from importlib.metadata import version
+from numbers import Integral
+from pathlib import Path
+from time import perf_counter
+from uuid import uuid4
+
 import joblib
 import pandas as pd
-from sklearn.base import clone
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_curve
-from src import HORIZONS, MODELS_DIR, N_JOBS, SEED
-from src.data_loader import read_features, save_table
-from src.data_splitter import course_split
-from src.evaluation import confusion_values, evaluate_predictions, prediction_frame
-from src.feature_engineering import CATEGORICAL, FEATURES, NUMERIC
-from src.models import MODEL_NAMES, make_pipeline
-from src.target_engineering import horizon_frame
-from src.tuning import tune, cv_score
 
-def fit_bundle(pipeline, params, name, X, y, calibration_split, workers=N_JOBS):
-    pipe = clone(pipeline).set_params(**params)
-    calibrator = None
-    if name == "SVM":
-        cal_train, cal_valid = calibration_split
-        calibration_y = y.iloc[cal_valid]
-        if calibration_y.nunique() < 2:
-            raise ValueError("The training-only SVM calibration period needs both classes.")
-        calibration_model = clone(pipe).fit(X.iloc[cal_train], y.iloc[cal_train])
-        scores = calibration_model.decision_function(X.iloc[cal_valid]).reshape(-1, 1)
-        calibrator = LogisticRegression(random_state=SEED).fit(scores, calibration_y)
-    if name == "RandomForest":
-        pipe.set_params(model__n_jobs=workers)
-    pipe.fit(X, y)
-    if name == "RandomForest":
-        pipe.set_params(model__n_jobs=1)
-    return {
-        "pipeline": pipe, "calibrator": calibrator, "model": name,
-        "params": params, "features": X.columns.tolist(),
+from src.feature_engineering import FEATURES
+from src.models import (
+    MODEL_NAMES,
+    make_pipeline,
+    parameter_grid,
+)
+from src.tuning import tune_model
+
+
+def _signature(
+    name,
+    train,
+    horizon,
+    n_splits,
+    random_state,
+    n_jobs,
+    grid,
+):
+    """Identify the training inputs, settings, code, and dependencies."""
+
+    columns = FEATURES + [
+        "decision_time",
+        "target_time",
+        "y",
+    ]
+
+    missing = set(columns) - set(train.columns)
+
+    if missing:
+        raise ValueError(
+            f"Missing training columns: {sorted(missing)}"
+        )
+
+    settings = {
+        "model": name,
+        "horizon": int(horizon),
+        "n_splits": n_splits,
+        "random_state": random_state,
+        "n_jobs": n_jobs,
+        "grid": grid,
+        "columns": columns,
+        "dtypes": train[columns].dtypes.astype(str).tolist(),
+        "selection": "f1_then_accuracy_then_candidate_order",
+        "python": platform.python_version(),
+        "packages": {
+            package: version(package)
+            for package in (
+                "numpy",
+                "pandas",
+                "scikit-learn",
+                "xgboost",
+                "joblib",
+            )
+        },
     }
 
-def predict(bundle, X):
-    pipe = bundle["pipeline"]
-    X = X.loc[:, bundle["features"]]
-    labels = pipe.predict(X).astype(int)
-    if bundle["calibrator"] is None:
-        probabilities = pipe.predict_proba(X)[:, 1]
-    else:
-        scores = pipe.decision_function(X).reshape(-1, 1)
-        probabilities = bundle["calibrator"].predict_proba(scores)[:, 1]
-    return labels, probabilities
+    digest = hashlib.sha256()
 
-def dump_joblib(obj, path):
+    digest.update(
+        json.dumps(
+            settings,
+            sort_keys=True,
+            default=str,
+        ).encode()
+    )
+
+    # Include the actual predictor values, labels, and timing information.
+    digest.update(
+        pd.util.hash_pandas_object(
+            train[columns],
+            index=False,
+        ).to_numpy().tobytes()
+    )
+
+    source = Path(__file__).resolve().parent
+
+    # Changes to training-related code require a new checkpoint.
+    for filename in (
+        "data_splitter.py",
+        "feature_engineering.py",
+        "models.py",
+        "preprocessing.py",
+        "training.py",
+        "tuning.py",
+    ):
+        digest.update(filename.encode())
+        digest.update((source / filename).read_bytes())
+
+    return digest.hexdigest()
+
+
+def _atomic_dump(bundle, path):
+    """Publish the checkpoint after its temporary file is complete."""
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    joblib.dump(obj, tmp, compress=3)
-    tmp.replace(path)
 
-def train_course_model(train, test, cv, name, horizon, fast, n_jobs=N_JOBS):
-    pipeline = make_pipeline(name, NUMERIC, CATEGORICAL)
-    X, y = train[FEATURES], train["y"]
-    params, grid = tune(pipeline, name, X, y, cv, fast, n_jobs)
-    bundle = fit_bundle(pipeline, params, name, X, y, cv[-1], n_jobs)
-    p, prob = predict(bundle, test[FEATURES])
-    predictions = prediction_frame(test, p, prob, model=name, horizon=horizon)
-    return {"bundle": bundle, "grid": grid, "predictions": predictions}
+    temporary = (
+        path.parent / f".{uuid4().hex[:12]}.tmp"
+    )
 
-def evaluation_payload(artifact, X_test, y_test, importance_jobs=None, importance_sample=None):
-    from src.visualization import feature_importance
-    pred = artifact["predictions"]
-    bundle = artifact["bundle"]
-    roc = None
-    if pred["y"].nunique() == 2:
-        fpr, tpr, _ = roc_curve(pred["y"], pred["probability"], drop_intermediate=True)
-        roc = {"fpr": fpr, "tpr": tpr}
-    kwargs = {} if importance_jobs is None else {"n_jobs": importance_jobs}
-    if importance_sample is not None and len(X_test) > importance_sample:
-        sample = X_test.sample(n=importance_sample, random_state=SEED)
-        importance = feature_importance(bundle, sample, y_test.loc[sample.index], **kwargs)
-        importance["method"] = f"Test permutation F1 ({importance_sample}-row sample, 5 repeats)"
+    try:
+        joblib.dump(
+            bundle,
+            temporary,
+            compress=3,
+        )
+
+        os.replace(temporary, path)
+
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def train_and_checkpoint(
+    name,
+    train,
+    horizon,
+    checkpoint_dir,
+    *,
+    n_splits=5,
+    random_state=42,
+    n_jobs=1,
+    verbose=1,
+    param_grid=None,
+):
+    """Return (bundle, checkpoint_path, resumed).
+
+    Expects the purged training frame from chronological_split.
+    Reuses a matching completed checkpoint or tunes and fits a new model.
+    Test data is not used here.
+    """
+
+    if name not in MODEL_NAMES:
+        raise ValueError(f"Unknown model: {name}.")
+
+    if (
+        isinstance(horizon, bool)
+        or not isinstance(horizon, Integral)
+        or horizon <= 0
+    ):
+        raise ValueError(
+            "horizon must be a positive integer number of days."
+        )
+
+    if param_grid is None:
+        grid = parameter_grid(name)
     else:
-        importance = feature_importance(bundle, X_test, y_test, **kwargs)
-    return {
-        **bundle,
-        "cv": cv_score(artifact["grid"]),
-        "metrics": evaluate_predictions(pred),
-        "confusion": confusion_values(pred["y"], pred["prediction"]),
-        "roc": roc,
-        "importance": importance,
+        grid = param_grid
+
+    signature = _signature(
+        name,
+        train,
+        horizon,
+        n_splits,
+        random_state,
+        n_jobs,
+        grid,
+    )
+
+    path = Path(checkpoint_dir) / (
+        f"{horizon}d_{name}_{signature[:20]}.joblib"
+    )
+
+    if path.exists():
+        bundle = joblib.load(path)
+
+        if bundle.get("signature") != signature:
+            raise ValueError(
+                "Checkpoint metadata does not match this training run."
+            )
+
+        if verbose:
+            print(
+                f"[{horizon}d | {name}] Loaded checkpoint.",
+                flush=True,
+            )
+
+        return bundle, path, True
+
+    if verbose:
+        print(
+            f"[{horizon}d | {name}] Tuning on training data.",
+            flush=True,
+        )
+
+    started = perf_counter()
+
+    best_params, results = tune_model(
+        name,
+        train,
+        n_splits=n_splits,
+        random_state=random_state,
+        n_jobs=n_jobs,
+        verbose=verbose,
+        param_grid=grid,
+    )
+
+    if verbose:
+        print(
+            f"[{horizon}d | {name}] Fitting selected pipeline.",
+            flush=True,
+        )
+
+    # Refit the selected settings using all available training rows.
+    pipeline = make_pipeline(
+        name,
+        random_state=random_state,
+    )
+
+    pipeline.set_params(**best_params)
+
+    pipeline.fit(
+        train[FEATURES],
+        train["y"],
+    )
+
+    bundle = {
+        "signature": signature,
+        "model_name": name,
+        "horizon_days": int(horizon),
+        "features": list(FEATURES),
+        "best_params": best_params,
+        "cv_results": results,
+        "pipeline": pipeline,
+        "train_rows": len(train),
+        "first_decision_time": train["decision_time"].min(),
+        "last_decision_time": train["decision_time"].max(),
+        "last_target_time": train["target_time"].max(),
+        "cv_folds": n_splits,
+        "random_state": random_state,
+        "training_seconds": perf_counter() - started,
     }
 
-def export_models():
-    from src.experiments import latest_run
-    run = latest_run("part_a")
-    features = read_features()
-    manifest = []
-    for horizon in HORIZONS:
-        train, test, _ = course_split(horizon_frame(features, horizon))
-        warm_start = train["timestamp"].min()
-        for model in MODEL_NAMES:
-            filename = f"{horizon}d_{model}.joblib"
-            target = MODELS_DIR / filename
-            if target.exists():
-                existing = joblib.load(target)
-                if existing.get("source_run") == run.name:
-                    manifest.append({"file": filename, "bytes": target.stat().st_size, "run": run.name})
-                    continue
-            print(f"Exporting {filename}", flush=True)
-            artifact = joblib.load(run / "checkpoints" / filename)
-            assert len(artifact["predictions"]) == len(test)
-            assert artifact["predictions"]["timestamp"].tolist() == test["timestamp"].tolist()
-            bundle = evaluation_payload(artifact, test[FEATURES], test["y"])
-            bundle.update({
-                "mode": "time-series", "horizon": horizon, "source_run": run.name,
-                "train_start": warm_start, "train_end": train["timestamp"].max(),
-                "test_start": test["timestamp"].min(), "test_end": test["timestamp"].max(),
-            })
-            dump_joblib(bundle, target)
-            manifest.append({"file": filename, "bytes": target.stat().st_size, "run": run.name})
-    files = pd.DataFrame(manifest)
-    save_table(files, MODELS_DIR / "model_manifest.csv", preview=100)
-    print(f"Total export size: {files['bytes'].sum() / (1024 ** 2):.2f} MiB", flush=True)
+    _atomic_dump(bundle, path)
 
-def export_demo_models():
-    """Rebuild verified, fast-grid application bundles; not final tuned Part A."""
-    from src.data_splitter import expanding_cv
-    features = read_features()
-    rows = []
-    for name in MODEL_NAMES:
-        for horizon in HORIZONS:
-            train, test, _ = course_split(horizon_frame(features, horizon))
-            cv = list(expanding_cv(train, 5))
-            print(f"Fast-grid demo: {name} / {horizon} days", flush=True)
-            artifact = train_course_model(train, test, cv, name, horizon, True, n_jobs=1)
-            bundle = evaluation_payload(artifact, test[FEATURES], test.y, 1,
-                                        importance_sample=256 if name == "SVM" else None)
-            bundle.update(mode="time-series", horizon=horizon, source_run="app-smoke-fast-grid",
-                          train_start=train.timestamp.min(), train_end=train.timestamp.max(),
-                          test_start=test.timestamp.min(), test_end=test.timestamp.max())
-            path = MODELS_DIR / f"{horizon}d_{name}.joblib"
-            # Prevent accidentally replacing official team exports.
-            if path.exists() and joblib.load(path).get("source_run") != "app-smoke-fast-grid":
-                raise ValueError(f"Refusing to overwrite final bundle {path.name}. Back it up first.")
-            dump_joblib(bundle, path)
-            rows.append({"file":path.name, "bytes":path.stat().st_size, "run":bundle["source_run"],
-                         "cv_folds":5, "accuracy":bundle["metrics"]["accuracy"],"f1":bundle["metrics"]["f1"]})
-            save_table(pd.DataFrame(rows), MODELS_DIR / "model_manifest.csv", preview=0)
+    if verbose:
+        print(
+            f"[{horizon}d | {name}] Saved checkpoint.",
+            flush=True,
+        )
+
+    return bundle, path, False

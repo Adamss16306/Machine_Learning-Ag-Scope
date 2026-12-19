@@ -1,18 +1,50 @@
-paths:
-  raw_data: data/raw/XAGUSD_H4.csv
-  cleaned_data: data/processed/xagusd_h4_clean.csv
-  feature_data: data/processed/xagusd_h4_features.csv
-  results: results/summary
-  saved_models: saved_models
-
 project:
-  seed: 42
-  fast_mode: false
-  rolling_months: 12
-  n_jobs: -1
-  horizons_days: [1, 7, 30]
-  data_start: "2015-01-01"
-  data_end_exclusive: "2027-01-01"
-  first_test: "2016-01-01"
-  final_test: "2026-10-01"
-  test_end_exclusive: "2026-12-01"
+  name: Ag-Scope
+  random_state: 42
+
+data:
+  path: data/raw/XAGUSD_H4.csv
+  features_path: data/processed/xagusd_h4_features.csv
+  timeframe: H4
+  timestamp_unit: ms
+
+targets:
+  horizons: [1, 7, 30]
+
+splitting:
+  method: independent_blocks
+  start_date: "2004-01-01"
+  train_months: 30
+  test_months: 6
+  step_months: 36
+  allow_incomplete_folds: false
+  purge_overlapping_labels: true
+
+models:
+  - naive_bayes
+  - decision_tree
+  - random_forest
+  - xgboost
+  - svm
+
+evaluation:
+  metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - balanced_accuracy
+    - roc_auc
+part_a:
+  train_fraction: 0.70
+  cv_folds: 5
+  n_jobs: 2
+  results_path: results/summary/part_a
+
+feature_importance:
+  n_repeats: 5
+  block_size: 5
+  results_path: results/summary/feature_importance
+
+model_export:
+  output_path: saved_models/part_a

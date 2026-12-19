@@ -1,0 +1,18 @@
+paths:
+  raw_data: data/raw/XAGUSD_H4.csv
+  cleaned_data: data/processed/xagusd_h4_clean.csv
+  feature_data: data/processed/dashboard_demo_features.csv
+  results: results/summary
+  saved_models: saved_models
+
+project:
+  seed: 42
+  fast_mode: false
+  rolling_months: 12
+  n_jobs: -1
+  horizons_days: [1, 7, 30]
+  data_start: "2015-01-01"
+  data_end_exclusive: "2027-01-01"
+  first_test: "2016-01-01"
+  final_test: "2026-10-01"
+  test_end_exclusive: "2026-12-01"

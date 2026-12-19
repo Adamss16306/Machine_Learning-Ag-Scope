@@ -1,232 +1,757 @@
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import joblib
+"""Save confusion matrices and ROC curves from prediction tables."""
+
+from math import ceil
+from pathlib import Path
+from numbers import Integral
+
 import numpy as np
 import pandas as pd
-from sklearn.inspection import permutation_importance
-from sklearn.metrics import RocCurveDisplay
-from src import HORIZONS, N_JOBS, OUT, SEED
-from src.data_loader import read_clean, read_features, save_table
-from src.data_splitter import course_split
-from src.feature_engineering import FEATURES, build_features
-from src.target_engineering import add_targets, horizon_frame
-EDA_DIR = OUT
 
-def finish(fig, name):
-    fig.tight_layout()
-    fig.savefig(EDA_DIR / f"eda_{name}", dpi=150, bbox_inches="tight")
-    plt.close(fig)
+from sklearn.base import clone
+from src.data_splitter import expanding_cv
+from src.feature_engineering import FEATURES, NUMERIC, CATEGORICAL
 
-def run_eda():
-    EDA_DIR.mkdir(parents=True, exist_ok=True)
-    bars = read_clean()
-    analysis = bars.set_index("timestamp").copy()
-    analysis["log_return"] = np.log(analysis["close"]).diff()
-    analysis["year"] = analysis.index.year
-    ret = analysis["log_return"]
-    save_table(bars.describe(include="all").rename_axis("statistic").reset_index(),
-               EDA_DIR / "eda_describe.csv")
-    save_table(
-        pd.DataFrame({
-            "column": bars.columns,
-            "dtype": bars.dtypes.astype(str).to_numpy(),
-            "missing": bars.isna().sum().to_numpy(),
-        }),
-        EDA_DIR / "eda_schema.csv",
-    )
+import matplotlib.pyplot as plt
 
-    balances = []
-    samples = {"Clean bars": bars, "After feature warm-up": build_features(bars)}
-    for sample, frame in samples.items():
-        labeled = add_targets(frame, bars)
-        for horizon in HORIZONS:
-            valid = labeled.dropna(subset=[f"label_{horizon}"])
-            yr = valid["timestamp"].dt.year
-            for year, group in [("All", valid), *list(valid.groupby(yr))]:
-                y = group[f"label_{horizon}"]
-                balances.append({
-                    "sample": sample, "horizon": horizon, "year": year,
-                    "n": len(y), "up": int(y.sum()), "down": int(len(y) - y.sum()),
-                    "up_share": y.mean(),
-                })
-    balance = pd.DataFrame(balances)
-    save_table(balance, EDA_DIR / "eda_class_balance.csv", preview=100)
-    by_year = balance.loc[
-        balance["year"].ne("All") & balance["sample"].eq("After feature warm-up")
-    ]
-    fig, ax = plt.subplots(figsize=(10, 4))
-    for horizon, rows in by_year.groupby("horizon"):
-        ax.plot(rows["year"].astype(int), rows["up_share"], marker="o", label=f"{horizon}d")
-    ax.axhline(0.5, color="gray", linestyle="--")
-    ax.set(title="Annual class balance", xlabel="UTC year", ylabel="Up share")
-    ax.legend()
-    finish(fig, "class_balance.png")
+from sklearn.metrics import (
+    ConfusionMatrixDisplay,
+    confusion_matrix,
+    roc_auc_score,
+    roc_curve,
+    f1_score,
+)
 
-    fig, axes = plt.subplots(3, 1, figsize=(12, 8), sharex=True)
-    analysis["close"].plot(ax=axes[0], ylabel="XAGUSD close")
-    ret.plot(ax=axes[1], ylabel="Log return", linewidth=0.5)
-    analysis["volume"].plot(ax=axes[2], ylabel="Volume", linewidth=0.6)
-    axes[0].set_title("Price, returns and volume over time")
-    finish(fig, "time_series.png")
 
-    yearly = analysis.groupby("year").agg(
-        bars=("close", "size"), return_std=("log_return", "std"),
-        median_volume=("volume", "median"), p95_volume=("volume", lambda x: x.quantile(.95)),
-        zero_volume_share=("volume", lambda x: x.dropna().eq(0).mean()),
-    )
-    save_table(yearly.reset_index(), EDA_DIR / "eda_yearly_volatility_volume.csv")
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
-    axes[0, 0].hist(ret.dropna(), bins=100)
-    axes[0, 0].set(title="Return distribution", xlabel="Log return", ylabel="Count")
-    yearly["return_std"].plot.bar(ax=axes[0, 1], title="Annual volatility", ylabel="Per-bar standard deviation")
-    yearly[["median_volume", "p95_volume"]].plot(ax=axes[1, 0], title="Annual volume quantiles", ylabel="Volume")
-    yearly["zero_volume_share"].plot.bar(ax=axes[1, 1], title="Zero-volume share", ylabel="Share of observed volume")
-    finish(fig, "distribution_and_annual.png")
+DISPLAY_NAMES = {
+    "naive_bayes": "Naive Bayes",
+    "decision_tree": "Decision Tree",
+    "random_forest": "Random Forest",
+    "xgboost": "XGBoost",
+    "svm": "SVM",
+    "always_up": "Always UP",
+    "train_majority": "Training majority",
+    "previous_period": "Previous-period direction",
+}
 
-    acf = pd.DataFrame({
-        "lag": np.arange(1, 61),
-        "log_return": [ret.autocorr(lag=i) for i in range(1, 61)],
-        "absolute_log_return": [ret.abs().autocorr(lag=i) for i in range(1, 61)],
-    })
-    save_table(acf, EDA_DIR / "eda_autocorrelation.csv")
-    fig, ax = plt.subplots(figsize=(10, 4))
-    acf.plot(x="lag", ax=ax, title="Return and absolute-return autocorrelation")
-    ax.set(xlabel="Lag in observed bars", ylabel="Autocorrelation")
-    finish(fig, "autocorrelation.png")
 
-    fig, axes = plt.subplots(2, 2, figsize=(12, 7))
-    for row, (key, groups) in enumerate([
-        ("hour", analysis.index.hour), ("day_of_week", analysis.index.dayofweek),
-    ]):
-        stats = analysis.groupby(groups).agg(
-            n=("close", "size"), mean_return=("log_return", "mean"),
-            median_volume=("volume", "median"),
-        ).rename_axis(key)
-        save_table(stats.reset_index(), EDA_DIR / f"eda_seasonality_{key}.csv")
-        stats["mean_return"].plot.bar(ax=axes[row, 0], title=f"Mean return by UTC {key}")
-        stats["median_volume"].plot.bar(ax=axes[row, 1], title=f"Median volume by UTC {key}")
-    finish(fig, "seasonality.png")
+def save_evaluation_plots(predictions, output_dir):
+    """Save a confusion-matrix grid and ROC figure per horizon."""
 
-    rolling = ret.rolling(36, min_periods=36).std()
-    regimes = [("2020 COVID", 2020, 2020), ("2022 rate hikes", 2022, 2022),
-               ("2025–2026 high-volatility period", 2025, 2026)]
-    fig, axes = plt.subplots(len(regimes), 2, figsize=(12, 9))
-    summaries = []
-    for row, (title, first, last) in enumerate(regimes):
-        use = (analysis.index.year >= first) & (analysis.index.year <= last)
-        analysis.loc[use, "close"].plot(ax=axes[row, 0], title=f"{title}: close")
-        rolling.loc[use].plot(ax=axes[row, 1], title=f"{title}: 36-bar volatility")
-        summaries.append({
-            "regime": title, "n": int(use.sum()), "return_std": ret.loc[use].std(),
-            "median_rolling_volatility": rolling.loc[use].median(),
-        })
-    save_table(pd.DataFrame(summaries), EDA_DIR / "eda_regimes.csv")
-    finish(fig, "regimes.png")
+    if predictions.empty:
+        raise ValueError("Prediction table is empty.")
 
-    # Compare raw OHLCV and derived return correlations without imputing data.
-    corr = analysis[["open", "high", "low", "close", "volume", "log_return"]].corr()
-    save_table(corr.rename_axis("variable").reset_index(), EDA_DIR / "eda_correlation.csv")
-    fig, ax = plt.subplots(figsize=(8, 6))
-    import seaborn as sns
-    sns.heatmap(corr, annot=True, fmt=".2f", vmin=-1, vmax=1, cmap="vlag", ax=ax)
-    ax.set_title("Pearson correlation (clean OHLCV and log returns)")
-    finish(fig, "correlation.png")
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-    axes[0].boxplot(ret.dropna(), showfliers=True)
-    axes[0].set(title="Log-return outliers", ylabel="Log return")
-    axes[1].boxplot(analysis["volume"].dropna(), showfliers=True)
-    axes[1].set(title="Volume outliers", ylabel="Volume")
-    finish(fig, "boxplots.png")
+    paths = []
 
-def plot_part_a(table, predictions, horizon, folder):
-    shown = table.loc[table["cv_mean_test_f1"].notna()].set_index("model")
-    columns = ["cv_mean_test_accuracy", "accuracy", "cv_mean_test_f1", "f1"]
-    fig, ax = plt.subplots(figsize=(10, 5))
-    shown[columns].rename(columns={
-        "cv_mean_test_accuracy": "CV accuracy", "accuracy": "Test accuracy",
-        "cv_mean_test_f1": "CV F1", "f1": "Test F1",
-    }).plot.bar(ax=ax, rot=20)
-    ax.set(title=f"Chronological evaluation: {horizon}-day horizon", ylabel="Score", ylim=(0, 1))
-    fig.tight_layout()
-    fig.savefig(folder / f"comparison_{horizon}d.png", dpi=150)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(7, 6))
-    if predictions["y"].nunique() == 2:
-        for model, group in predictions.groupby("model", sort=False):
-            RocCurveDisplay.from_predictions(
-                group["y"], group["probability"], name=model, ax=ax
-            )
-        ax.plot([0, 1], [0, 1], color="gray", linestyle="--")
-    else:
-        ax.text(.5, .5, "ROC AUC requires both classes", ha="center")
-    ax.set(title=f"Part A test ROC: {horizon}-day horizon")
-    fig.tight_layout()
-    fig.savefig(folder / f"roc_{horizon}d.png", dpi=150)
-    plt.close(fig)
-
-TREE_NAMES = {"DecisionTree", "RandomForest", "XGBoost"}
-
-def feature_importance(bundle, X, y, n_jobs=N_JOBS):
-    pipe = bundle["pipeline"]
-    model = pipe.named_steps["model"]
-    if bundle["model"] in TREE_NAMES:
-        prep = pipe.named_steps["prep"]
-        outputs = pd.Series(model.feature_importances_)
-        rows = []
-        for name, transformer, columns in prep.transformers_:
-            if name == "remainder" or not len(columns):
-                continue
-            start = prep.output_indices_[name].start
-            widths = (
-                [len(cats) for cats in transformer.named_steps["encode"].categories_]
-                if name == "categorical" else [1] * len(columns)
-            )
-            for column, width in zip(columns, widths):
-                score = outputs.iloc[start:start + width].sum()
-                rows.append((column, score, np.nan, "built-in"))
-                start += width
-    else:
-        importance = permutation_importance(
-            pipe, X.loc[:, bundle["features"]], y, scoring="f1",
-            n_repeats=5, random_state=SEED, n_jobs=n_jobs,
+    for horizon, frame in predictions.groupby(
+        "horizon_days", sort=True
+    ):
+        groups = list(
+            frame.groupby("model", sort=False)
         )
-        rows = list(zip(
-            bundle["features"], importance.importances_mean, importance.importances_std,
-            ["test permutation F1"] * len(bundle["features"]),
-        ))
+
+        columns = min(3, len(groups))
+        rows = ceil(len(groups) / columns)
+
+        fig, axes = plt.subplots(
+            rows,
+            columns,
+            figsize=(5 * columns, 4 * rows),
+            squeeze=False,
+        )
+
+        for ax, (name, group) in zip(
+            axes.ravel(), groups
+        ):
+            matrix = confusion_matrix(
+                group["y_true"],
+                group["y_pred"],
+                labels=[0, 1],
+            )
+
+            ConfusionMatrixDisplay(
+                matrix,
+                display_labels=["NON-UP", "UP"],
+            ).plot(
+                ax=ax,
+                cmap="Blues",
+                colorbar=False,
+            )
+
+            ax.set_title(
+                DISPLAY_NAMES.get(name, name)
+            )
+
+        for ax in axes.ravel()[len(groups):]:
+            ax.set_visible(False)
+
+        fig.suptitle(
+            f"{int(horizon)}-day horizon: confusion matrices"
+        )
+
+        fig.tight_layout(rect=(0, 0, 1, 0.96))
+
+        path = output_dir / (
+            f"confusion_{int(horizon)}d.png"
+        )
+
+        fig.savefig(
+            path, dpi=150, bbox_inches="tight"
+        )
+        plt.close(fig)
+        paths.append(path)
+
+        fig, ax = plt.subplots(figsize=(8, 6))
+        plotted = False
+
+        for name, group in groups:
+            if group["y_true"].nunique() != 2:
+                continue
+
+            fpr, tpr, _ = roc_curve(
+                group["y_true"],
+                group["score"],
+            )
+
+            auc = roc_auc_score(
+                group["y_true"],
+                group["score"],
+            )
+
+            label = DISPLAY_NAMES.get(name, name)
+
+            ax.plot(
+                fpr,
+                tpr,
+                label=f"{label} (AUC={auc:.3f})",
+            )
+
+            plotted = True
+
+        ax.plot(
+            [0, 1],
+            [0, 1],
+            "--",
+            color="gray",
+            label="Random reference",
+        )
+
+        if not plotted:
+            ax.text(
+                0.5,
+                0.5,
+                "ROC undefined: only one actual class",
+                ha="center",
+            )
+
+        ax.set(
+            title=f"{int(horizon)}-day horizon: ROC curves",
+            xlabel="False positive rate",
+            ylabel="True positive rate",
+            xlim=(0, 1),
+            ylim=(0, 1.02),
+        )
+
+        ax.legend(
+            loc="lower right", fontsize=8
+        )
+        ax.grid(alpha=0.2)
+
+        fig.tight_layout()
+
+        path = output_dir / (
+            f"roc_{int(horizon)}d.png"
+        )
+
+        fig.savefig(
+            path, dpi=150, bbox_inches="tight"
+        )
+        plt.close(fig)
+        paths.append(path)
+
+    return paths
+
+def select_cv_winners(summary):
+    """Select each horizon's winner using training CV scores."""
+    required = {
+        "horizon_days",
+        "model",
+        "model_order",
+        "cv_mean_f1",
+        "cv_mean_accuracy",
+    }
+
+    if summary.empty or not required.issubset(summary.columns):
+        raise ValueError(
+            "The CV summary is empty or missing required columns."
+        )
+
+    if summary.duplicated(["horizon_days", "model"]).any():
+        raise ValueError("Duplicate model/horizon rows in the CV summary.")
+
+    scores = summary[
+        ["cv_mean_f1", "cv_mean_accuracy"]
+    ].to_numpy(dtype=float)
+
+    if not np.isfinite(scores).all() or (
+        (scores < 0) | (scores > 1)
+    ).any():
+        raise ValueError("CV scores must be between 0 and 1.")
+
+    ranked = summary.sort_values(
+        [
+            "horizon_days",
+            "cv_mean_f1",
+            "cv_mean_accuracy",
+            "model_order",
+        ],
+        ascending=[True, False, False, True],
+        kind="stable",
+    )
+
     return (
-        pd.DataFrame(rows, columns=["feature", "importance", "std", "method"])
-        .sort_values("importance", ascending=False, kind="stable")
+        ranked.groupby("horizon_days", sort=False)
+        .head(1)
         .reset_index(drop=True)
     )
 
-def importance_plot(table, title):
-    shown = table.head(20).iloc[::-1]
-    fig, ax = plt.subplots(figsize=(9, 6))
-    error = shown["std"].to_numpy() if shown["std"].notna().all() else None
-    ax.barh(shown["feature"], shown["importance"], xerr=error)
-    ax.set(title=title, xlabel="Importance")
-    fig.tight_layout()
-    return fig
 
-def run_importance():
-    from src.experiments import latest_run
-    run = latest_run("part_a")
-    folder = run / "importance"
-    folder.mkdir(exist_ok=True)
-    winners = pd.read_csv(run / "best_by_cv.csv")
-    features = read_features()
-    rows = []
-    for winner in winners.itertuples():
-        h, name = int(winner.horizon), winner.model
-        bundle = joblib.load(run / "checkpoints" / f"{h}d_{name}.joblib")["bundle"]
-        _, test, _ = course_split(horizon_frame(features, h))
-        table = feature_importance(bundle, test[FEATURES], test["y"])
-        rows.append(table.assign(horizon=h, model=name))
-        fig = importance_plot(table, f"{name}: {h}-day horizon")
-        fig.savefig(folder / f"importance_{h}d.png", dpi=150)
+def builtin_importance(pipeline):
+    """Return tree importance for original and encoded features."""
+    prep = pipeline.named_steps["prep"]
+    model = pipeline.named_steps["model"]
+
+    weights = np.asarray(
+        model.feature_importances_,
+        dtype=float,
+    )
+    encoded_names = prep.get_feature_names_out()
+
+    if len(weights) != len(encoded_names):
+        raise ValueError(
+            "Encoded feature names do not match model importances."
+        )
+
+    owners = []
+
+    for name in encoded_names:
+        matches = [
+            feature
+            for feature in NUMERIC
+            if name == f"numeric__{feature}"
+        ]
+
+        matches += [
+            feature
+            for feature in CATEGORICAL
+            if name.startswith(f"categorical__{feature}_")
+        ]
+
+        if len(matches) != 1:
+            raise ValueError(f"Cannot map encoded feature: {name}")
+
+        owners.append(matches[0])
+
+    encoded = pd.DataFrame({
+        "encoded_feature": encoded_names,
+        "feature": owners,
+        "importance": weights,
+    })
+
+    # Combine one-hot columns under their original feature.
+    table = (
+        encoded.groupby("feature")["importance"]
+        .sum()
+        .reindex(FEATURES, fill_value=0)
+        .rename("importance_mean")
+        .reset_index()
+    )
+
+    table["importance_std"] = np.nan
+    table["n_scores"] = 1
+    table["method"] = "builtin_impurity"
+
+    table = table.sort_values(
+        "importance_mean",
+        ascending=False,
+        kind="stable",
+    ).reset_index(drop=True)
+
+    return table, encoded
+
+
+def _block_order(length, block_size, rng):
+    """Shuffle blocks while keeping the order inside each block."""
+    if (
+        isinstance(block_size, bool)
+        or not isinstance(block_size, Integral)
+        or block_size < 1
+    ):
+        raise ValueError("block_size must be a positive integer.")
+
+    blocks = [
+        np.arange(start, min(start + block_size, length))
+        for start in range(0, length, block_size)
+    ]
+
+    if len(blocks) < 2:
+        raise ValueError(
+            "Validation needs at least two blocks; reduce block_size."
+        )
+
+    order = rng.permutation(len(blocks))
+
+    # Avoid leaving every block in its original position.
+    if np.array_equal(order, np.arange(len(blocks))):
+        order = np.roll(order, 1)
+
+    return np.concatenate([blocks[index] for index in order])
+
+
+def cv_block_importance(
+    pipeline,
+    train,
+    *,
+    n_splits=5,
+    n_repeats=5,
+    block_size=5,
+    random_state=42,
+    verbose=True,
+):
+    """Measure validation F1 drops within purged training CV folds."""
+    if (
+        isinstance(n_repeats, bool)
+        or not isinstance(n_repeats, Integral)
+        or n_repeats < 1
+    ):
+        raise ValueError("n_repeats must be a positive integer.")
+
+    details = []
+    fold_scores = []
+
+    for fold, (tr, va) in enumerate(
+        expanding_cv(train, n_splits),
+        start=1,
+    ):
+        # Refit a fresh copy using this fold's training rows.
+        model = clone(pipeline)
+        model.fit(
+            train.iloc[tr][FEATURES],
+            train.iloc[tr]["y"],
+        )
+
+        X = train.iloc[va][FEATURES].copy()
+        y = train.iloc[va]["y"].to_numpy()
+
+        baseline = float(
+            f1_score(y, model.predict(X), zero_division=0)
+        )
+
+        fold_scores.append({
+            "fold": fold,
+            "train_rows": len(tr),
+            "validation_rows": len(va),
+            "baseline_f1": baseline,
+        })
+
+        rng = np.random.default_rng(random_state + fold)
+
+        # Use the same permutations for every feature in this fold.
+        orders = [
+            _block_order(len(X), block_size, rng)
+            for _ in range(n_repeats)
+        ]
+
+        for feature in FEATURES:
+            values = X[feature].to_numpy()
+
+            for repeat, order in enumerate(orders, start=1):
+                changed = X.copy()
+                changed[feature] = values[order]
+
+                score = float(
+                    f1_score(
+                        y,
+                        model.predict(changed),
+                        zero_division=0,
+                    )
+                )
+
+                details.append({
+                    "fold": fold,
+                    "feature": feature,
+                    "repeat": repeat,
+                    "baseline_f1": baseline,
+                    "permuted_f1": score,
+                    "importance": baseline - score,
+                })
+
+        if verbose:
+            print(
+                f"Importance fold {fold}/{n_splits} completed.",
+                flush=True,
+            )
+
+    details = pd.DataFrame(details)
+
+    table = (
+        details.groupby("feature", sort=False)
+        .agg(
+            importance_mean=("importance", "mean"),
+            importance_std=(
+                "importance",
+                lambda values: np.std(values, ddof=0),
+            ),
+            n_scores=("importance", "size"),
+        )
+        .reset_index()
+    )
+
+    table["method"] = "blocked_permutation_cv_f1"
+
+    table = table.sort_values(
+        "importance_mean",
+        ascending=False,
+        kind="stable",
+    ).reset_index(drop=True)
+
+    return table, details, pd.DataFrame(fold_scores)
+
+def save_importance_plot(table, path, horizon, name):
+    """Save one chart with all original features."""
+    ordered = table.sort_values("importance_mean", kind="stable")
+
+    permutation = (
+        ordered["method"].iloc[0] == "blocked_permutation_cv_f1"
+    )
+
+    fig, ax = plt.subplots(figsize=(10, 8))
+
+    ax.barh(
+        ordered["feature"],
+        ordered["importance_mean"],
+        xerr=ordered["importance_std"] if permutation else None,
+        color=np.where(
+            ordered["importance_mean"] >= 0,
+            "steelblue",
+            "darkorange",
+        ),
+        capsize=3,
+    )
+
+    ax.axvline(0, color="black", linewidth=0.8)
+
+    ax.set_title(
+        f"{horizon}-day | {DISPLAY_NAMES.get(name, name)}"
+    )
+
+    ax.set_xlabel(
+        "Mean validation F1 drop (bars: standard deviation)"
+        if permutation
+        else "Training impurity importance (one-hot columns summed)"
+    )
+
+    fig.tight_layout()
+
+    try:
+        fig.savefig(path, dpi=160)
+    finally:
         plt.close(fig)
-    save_table(pd.concat(rows, ignore_index=True), folder / "feature_importance.csv", preview=100)
+
+
+def run_feature_importance(
+    config,
+    features_path,
+    part_a_dir,
+    output_dir,
+):
+    """Explain frozen CV winners without evaluating the final test."""
+    import json
+    import joblib
+
+    from src.data_splitter import (
+        horizon_frame,
+        chronological_split,
+    )
+    from src.experiments import _read_features
+    from src.models import parameter_grid
+    from src.training import _signature
+
+    part_a_dir = Path(part_a_dir).resolve()
+    output_dir = Path(output_dir).resolve()
+
+    if (
+        output_dir == part_a_dir
+        or output_dir.is_relative_to(part_a_dir)
+    ):
+        raise ValueError(
+            "Importance results need a separate output directory."
+        )
+
+    run_id = (
+        (part_a_dir / "latest.txt")
+        .read_text(encoding="utf-8")
+        .strip()
+    )
+
+    if (
+        len(run_id) != 20
+        or any(c not in "0123456789abcdef" for c in run_id)
+    ):
+        raise ValueError("Invalid Part A run identifier.")
+
+    source = part_a_dir / run_id
+
+    manifest = json.loads(
+        (source / "manifest.json").read_text(encoding="utf-8")
+    )
+
+    if manifest["run_id"] != run_id:
+        raise ValueError(
+            "The Part A manifest does not match latest.txt."
+        )
+
+    # Reuse the settings recorded when Part A was run.
+    original = manifest["config"]
+    settings = original["part_a"]
+    horizons = original["targets"]["horizons"]
+    seed = original["project"]["random_state"]
+    options = config["feature_importance"]
+
+    for key in ("n_repeats", "block_size"):
+        value = options[key]
+
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, Integral)
+            or value < 1
+        ):
+            raise ValueError(f"{key} must be a positive integer.")
+
+    summary = pd.read_csv(source / "cv_summary.csv")
+    winners = select_cv_winners(summary)
+    frozen = pd.read_csv(source / "selected_by_cv.csv")
+
+    columns = [
+        "horizon_days",
+        "model",
+        "signature",
+        "checkpoint",
+    ]
+
+    def selection(frame):
+        return (
+            frame[columns]
+            .sort_values("horizon_days")
+            .reset_index(drop=True)
+        )
+
+    if not selection(winners).equals(selection(frozen)):
+        raise ValueError(
+            "CV winners differ from the frozen Part A selection."
+        )
+
+    if set(winners["horizon_days"]) != set(horizons):
+        raise ValueError(
+            "The CV winners do not cover the configured horizons."
+        )
+
+    data = _read_features(features_path, horizons)
+    ready = []
+
+    # Check all checkpoints before starting the importance calculations.
+    for row in winners.itertuples(index=False):
+        horizon = int(row.horizon_days)
+        name = row.model
+
+        if manifest["selected_models"][str(horizon)] != name:
+            raise ValueError(
+                "The selected model differs from the Part A manifest."
+            )
+
+        frame = horizon_frame(data, horizon)
+
+        train, _, _ = chronological_split(
+            frame,
+            settings["train_fraction"],
+        )
+
+        signature = _signature(
+            name,
+            train,
+            horizon,
+            settings["cv_folds"],
+            seed,
+            settings["n_jobs"],
+            parameter_grid(name),
+        )
+
+        if signature != row.signature:
+            raise ValueError(
+                f"{horizon}d: training data, code, settings, or "
+                "environment differ from the saved Part A run."
+            )
+
+        checkpoint = (part_a_dir / row.checkpoint).resolve()
+
+        if not checkpoint.is_relative_to(part_a_dir):
+            raise ValueError(
+                "Checkpoint path must stay inside the Part A directory."
+            )
+
+        if not checkpoint.is_file():
+            raise FileNotFoundError(
+                f"Missing checkpoint: {checkpoint}"
+            )
+
+        bundle = joblib.load(checkpoint)
+
+        if (
+            bundle["signature"] != signature
+            or bundle["model_name"] != name
+            or bundle["horizon_days"] != horizon
+            or list(bundle["features"]) != list(FEATURES)
+        ):
+            raise ValueError(
+                f"{horizon}d: checkpoint metadata does not match."
+            )
+
+        ready.append((row, train, bundle["pipeline"]))
+
+    report = output_dir / run_id
+    report.mkdir(parents=True, exist_ok=True)
+
+    combined = []
+    methods = {}
+
+    for row, train, pipeline in ready:
+        horizon = int(row.horizon_days)
+        name = row.model
+        prefix = f"{horizon}d_{name}"
+
+        print(
+            f"\nFeature importance | {horizon}d | {name}",
+            flush=True,
+        )
+
+        if hasattr(
+            pipeline.named_steps["model"],
+            "feature_importances_",
+        ):
+            table, details = builtin_importance(pipeline)
+            detail_name = f"{prefix}_encoded.csv"
+
+        else:
+            table, details, folds = cv_block_importance(
+                pipeline,
+                train,
+                n_splits=settings["cv_folds"],
+                n_repeats=options["n_repeats"],
+                block_size=options["block_size"],
+                random_state=seed,
+            )
+
+            # The unshuffled validation scores should reproduce Part A.
+            if not np.isclose(
+                folds["baseline_f1"].mean(),
+                row.cv_mean_f1,
+                rtol=1e-8,
+                atol=1e-10,
+            ):
+                raise ValueError(
+                    "Recreated validation F1 differs from saved CV F1."
+                )
+
+            folds.to_csv(
+                report / f"{prefix}_cv_baselines.csv",
+                index=False,
+            )
+
+            detail_name = f"{prefix}_permutations.csv"
+
+        table.insert(0, "model", name)
+        table.insert(0, "horizon_days", horizon)
+        table.insert(0, "part_a_run_id", run_id)
+
+        table.to_csv(
+            report / f"{prefix}_importance.csv",
+            index=False,
+        )
+
+        details.to_csv(
+            report / detail_name,
+            index=False,
+        )
+
+        save_importance_plot(
+            table,
+            report / f"{prefix}_importance.png",
+            horizon,
+            name,
+        )
+
+        combined.append(table)
+        methods[str(horizon)] = table["method"].iloc[0]
+
+        print(
+            table[["feature", "importance_mean"]]
+            .head(5)
+            .to_string(index=False)
+        )
+
+    combined = pd.concat(combined, ignore_index=True)
+
+    combined.to_csv(
+        report / "feature_importance.csv",
+        index=False,
+    )
+
+    winners.to_csv(
+        report / "selected_by_cv.csv",
+        index=False,
+    )
+
+    metadata = {
+        "part_a_run_id": run_id,
+        "methods": methods,
+        "permutation_settings": {
+            "cv_folds": settings["cv_folds"],
+            "n_repeats": options["n_repeats"],
+            "block_size_observed_rows": options["block_size"],
+            "random_state": seed,
+            "scoring": "f1",
+        },
+        "test_evaluated": False,
+        "completed_at_utc": (
+            pd.Timestamp.now(tz="UTC").isoformat()
+        ),
+        "notes": [
+            "Native tree importance uses the fitted training model.",
+            "Permutation refits the selected settings within purged training CV.",
+            "Permutation standard deviation describes fold/repeat variation.",
+            "The two methods have different units and are not directly comparable.",
+            "Importance describes model reliance, not causal effects.",
+        ],
+    }
+
+    (report / "manifest.json").write_text(
+        json.dumps(metadata, indent=2),
+        encoding="utf-8",
+    )
+
+    (output_dir / "latest.txt").write_text(
+        run_id,
+        encoding="utf-8",
+    )
+
+    print(
+        f"\nImportance results saved to: {report}",
+        flush=True,
+    )
+
+    return {
+        "output_dir": report,
+        "importance": combined,
+    }

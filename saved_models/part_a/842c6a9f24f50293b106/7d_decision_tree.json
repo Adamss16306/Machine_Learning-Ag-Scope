@@ -1,0 +1,55 @@
+{
+  "part_a_run_id": "842c6a9f24f50293b106",
+  "model_name": "decision_tree",
+  "horizon_days": 7,
+  "signature": "24fc634708b7c294052dbc117ca3da21a210abee6ed0c411e7f2521ef79a507b",
+  "best_params": {
+    "model__class_weight": null,
+    "model__max_depth": 6,
+    "model__min_samples_leaf": 5
+  },
+  "selected_by_cv": true,
+  "cv_scores": {
+    "mean_f1": 0.6163211002646811,
+    "std_f1": 0.04377337376581395,
+    "mean_accuracy": 0.5085481682496609,
+    "std_accuracy": 0.019355643079006255
+  },
+  "test_metrics": {
+    "horizon_days": 7,
+    "model": "decision_tree",
+    "selected_by_cv": true,
+    "score_type": "probability",
+    "n_rows": 5700,
+    "n_up": 3132,
+    "accuracy": 0.563859649122807,
+    "precision": 0.567095970087246,
+    "recall": 0.871647509578544,
+    "f1": 0.687138182733451,
+    "balanced_accuracy": 0.530060514913883,
+    "roc_auc": 0.555719176583394,
+    "tn": 484,
+    "fp": 2084,
+    "fn": 402,
+    "tp": 2730
+  },
+  "training": {
+    "rows": 13267,
+    "first_decision": "2015-01-09T20:00:00+00:00",
+    "last_decision": "2023-04-28T08:00:00+00:00",
+    "cv_folds": 5
+  },
+  "environment": {
+    "python": "3.14.3",
+    "packages": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "scikit-learn": "1.10.0",
+      "xgboost": "3.4.1",
+      "joblib": "1.6.0",
+      "matplotlib": "3.11.2"
+    }
+  },
+  "input": "Prepared FEATURES; hour and day_of_week must be strings.",
+  "importance_status": "included"
+}

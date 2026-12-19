@@ -1,31 +1,114 @@
-import json
+"""Select hyperparameters using purged CV on training data."""
+
+import numpy as np
 import pandas as pd
-from joblib import parallel_config
+
+from sklearn.metrics import f1_score, make_scorer
 from sklearn.model_selection import GridSearchCV
-from src import N_JOBS
-from src.models import parameter_grid
 
-def tune(pipeline, name, X, y, cv, fast, n_jobs=N_JOBS):
-    search = GridSearchCV(
-        pipeline, parameter_grid(name, fast), cv=cv,
-        scoring={"accuracy": "accuracy", "f1": "f1"},
-        refit=False, n_jobs=n_jobs, error_score="raise",
+from src.data_splitter import expanding_cv
+from src.feature_engineering import FEATURES
+from src.models import make_pipeline, parameter_grid
+
+
+def tune_model(
+    name,
+    train,
+    *,
+    n_splits=5,
+    random_state=42,
+    n_jobs=1,
+    verbose=1,
+    param_grid=None,
+):
+    """Return selected parameters and ranked CV results.
+
+    Expects the purged training frame from chronological_split.
+    Final model refitting is handled separately.
+
+    param_grid allows small verification runs. Normal experiments
+    use the predefined search space for each model.
+    """
+
+    missing = set(FEATURES) - set(train.columns)
+
+    if missing:
+        raise ValueError(
+            f"Missing predictor columns: {sorted(missing)}"
+        )
+
+    # Build the folds before fitting any preprocessing or model.
+    folds = expanding_cv(
+        train,
+        n_splits=n_splits,
     )
-    with parallel_config(backend="loky", inner_max_num_threads=1):
-        search.fit(X, y)
+
+    pipeline = make_pipeline(
+        name,
+        random_state=random_state,
+    )
+
+    if param_grid is None:
+        grid = parameter_grid(name)
+    else:
+        grid = param_grid
+
+    search = GridSearchCV(
+        estimator=pipeline,
+        param_grid=grid,
+        scoring={
+            "accuracy": "accuracy",
+            "f1": make_scorer(
+                f1_score,
+                zero_division=0,
+            ),
+        },
+        cv=folds,
+        refit=False,
+        n_jobs=n_jobs,
+        verbose=verbose,
+        error_score="raise",
+        return_train_score=False,
+        pre_dispatch="2*n_jobs",
+    )
+
+    # Only training predictors and labels enter the search.
+    search.fit(
+        train[FEATURES],
+        train["y"],
+    )
+
     results = pd.DataFrame(search.cv_results_)
-    results = results[[
-        "params", "mean_test_accuracy", "std_test_accuracy",
-        "mean_test_f1", "std_test_f1",
-    ]].copy()
+
+    # Preserve candidate order for reproducible tie-breaking.
+    results.insert(
+        0,
+        "candidate_id",
+        np.arange(len(results)),
+    )
+
+    scores = results[
+        ["mean_test_f1", "mean_test_accuracy"]
+    ]
+
+    if not np.isfinite(
+        scores.to_numpy(dtype=float)
+    ).all():
+        raise ValueError(
+            "Non-finite cross-validation scores were produced."
+        )
+
+    # Select by F1, then accuracy, then original candidate order.
     results = results.sort_values(
-        ["mean_test_f1", "mean_test_accuracy"], ascending=False, kind="stable"
+        [
+            "mean_test_f1",
+            "mean_test_accuracy",
+            "candidate_id",
+        ],
+        ascending=[False, False, True],
+        kind="stable",
     ).reset_index(drop=True)
-    best = results.iloc[0]
-    return best["params"], results
 
-def printable_grid(grid):
-    return grid.assign(params=grid["params"].map(lambda item: json.dumps(item, sort_keys=True)))
+    best_params = dict(results.loc[0, "params"])
 
-def cv_score(grid):
-    return grid.iloc[0].drop(labels="params").to_dict()
+    return best_params, results

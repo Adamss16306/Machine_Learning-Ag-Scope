@@ -1,0 +1,24 @@
+{
+  "part_a_run_id": "842c6a9f24f50293b106",
+  "methods": {
+    "1": "blocked_permutation_cv_f1",
+    "7": "builtin_impurity",
+    "30": "builtin_impurity"
+  },
+  "permutation_settings": {
+    "cv_folds": 5,
+    "n_repeats": 5,
+    "block_size_observed_rows": 5,
+    "random_state": 42,
+    "scoring": "f1"
+  },
+  "test_evaluated": false,
+  "completed_at_utc": "2026-12-18T15:42:51.646101+00:00",
+  "notes": [
+    "Native tree importance uses the fitted training model.",
+    "Permutation refits the selected settings within purged training CV.",
+    "Permutation standard deviation describes fold/repeat variation.",
+    "The two methods have different units and are not directly comparable.",
+    "Importance describes model reliance, not causal effects."
+  ]
+}

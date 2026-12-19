@@ -1,12 +1,9 @@
 import io
 import pandas as pd
 import numpy as np
-from src.data_loader import clean_bars
-from src import DATA_PATH, START, DATA_END, MODELS_DIR
-from src.training import predict
-from src.feature_engineering import build_features
-from src import HORIZONS
-import joblib
+from dashboard.data_loader import clean_bars
+from dashboard import DATA_PATH, START, DATA_END
+from dashboard.training import predict
 
 def test_repository_data():
     bars, checks, missing, gaps, flags=clean_bars(DATA_PATH,diagnostics=True)
@@ -28,40 +25,28 @@ def test_bad_bars_date_bounds_and_dedup():
     clean=clean_bars(io.StringIO(raw.to_csv(index=False)))
     assert len(clean)==2 and pd.isna(clean.volume.iloc[-1])
 
-def test_delivered_time_series_bundles():
-    row=build_features(clean_bars(DATA_PATH)).tail(1)
-    from src.models import MODEL_NAMES
-    for name in MODEL_NAMES:
-        for h in HORIZONS:
-            b=joblib.load(MODELS_DIR/f"{h}d_{name}.joblib")
-            labels, probabilities=predict(b,row)
-            assert labels[0] in [0,1] and 0<=probabilities[0]<=1
-            assert b["cv"] and b["metrics"] and b["horizon"]==h
-            assert b["model"]==name
-            assert b["test_start"]>b["train_end"]
-
 def test_app_home_and_generic_mode():
     from streamlit.testing.v1 import AppTest
-    from src import ROOT
-    at=AppTest.from_file(str(ROOT/"main.py"),default_timeout=60).run()
-    assert not at.exception
+    from dashboard import ROOT
+    at=AppTest.from_file(str(ROOT/"app.py"),default_timeout=60).run()
+    assert not at.exception and not at.error
     assert at.title[0].value=="Ag-Scope"
     assert any("Predict three horizons" in x.value for x in at.subheader)
     at.sidebar.selectbox[0].set_value("XGBoost").run()
-    assert not at.exception
+    assert not at.exception and not at.error
     assert any("Predict three horizons" in x.value for x in at.subheader)
     at.sidebar.radio[0].set_value("Generic tabular mode").run()
-    assert not at.exception
+    assert not at.exception and not at.error
     assert any("Built-in example" in c.value for c in at.caption)
     assert len(at.number_input) == 4
     at.button[0].click().run()
-    assert not at.exception
+    assert not at.exception and not at.error
     assert any("Probability" in m.label for m in at.metric)
     at.sidebar.radio[1].set_value("Train").run()
-    assert not at.exception
+    assert not at.exception and not at.error
 
 def test_generic_binary_training_and_prediction():
-    from main import generic_training
+    from app import generic_training
     rng=np.random.default_rng(42)
     n=160
     x=rng.normal(size=n)
@@ -69,3 +54,36 @@ def test_generic_binary_training_and_prediction():
     b=generic_training(df,"target","yes","DecisionTree",["x","color"])
     labels,p=predict(b,pd.DataFrame({"x":[1.2],"color":["blue"]}))
     assert b["mode"]=="generic" and 0<=p[0]<=1 and labels[0] in [0,1]
+
+
+def test_part_a_predictions_match_the_published_run():
+    from app import prepare_silver
+    from dashboard.part_a import DEFAULT_MODEL, read_exports, run_paths
+    from src.model_export import predict_model
+    features, labeled = prepare_silver(DATA_PATH.read_bytes())
+    assert (features.decision_time - features.timestamp).eq(pd.Timedelta(hours=4)).all()
+    assert labeled.timestamp.equals(features.decision_time)
+    _, reports, _ = run_paths()
+    original = pd.read_csv(reports / "test_predictions.csv", parse_dates=["decision_time"])
+    models = read_exports(DEFAULT_MODEL)
+    assert set(models) == {1, 7, 30}
+    for days, artifact in models.items():
+        meta = artifact["metadata"]
+        assert meta["selected_by_cv"]
+        selected = original.loc[original.horizon_days.eq(days) & original.model.eq(meta["model_name"])]
+        sample = selected.iloc[::250]
+        rows = features.set_index("decision_time").loc[sample.decision_time]
+        actual = predict_model(artifact, rows)
+        np.testing.assert_array_equal(actual.prediction, sample.y_pred)
+        np.testing.assert_allclose(actual.score, sample.score, atol=1e-8)
+        assert actual.score_type.eq(sample.score_type.iloc[0]).all()
+
+
+def test_part_a_report():
+    from streamlit.testing.v1 import AppTest
+    from dashboard import ROOT
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    at.sidebar.radio[0].set_value("Part A results").run()
+    assert not at.exception and not at.error
+    assert len(at.dataframe[0].value) == 3
+    assert len(at.dataframe[1].value) == 24
