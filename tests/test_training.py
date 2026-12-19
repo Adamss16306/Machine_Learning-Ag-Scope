@@ -46,7 +46,12 @@ def make_training_data(count=48):
     return train
 
 
-def fit_small(train, folder, grid=None):
+def fit_small(
+    train,
+    folder,
+    grid=None,
+    validation_fraction=None,
+):
     if grid is None:
         grid = {
             "model__var_smoothing": [1e-9],
@@ -61,6 +66,7 @@ def fit_small(train, folder, grid=None):
         n_jobs=1,
         verbose=0,
         param_grid=grid,
+        validation_fraction=validation_fraction,
     )
 
 
@@ -199,4 +205,107 @@ class TestTraining(unittest.TestCase):
             self.assertEqual(
                 list(Path(folder).iterdir()),
                 [],
+            )
+    def test_inner_holdout_final_training(self):
+        train = make_training_data()
+
+        with tempfile.TemporaryDirectory() as folder:
+            bundle, path, resumed = fit_small(
+                train,
+                folder,
+                validation_fraction=0.20,
+            )
+
+            self.assertTrue(path.exists())
+            self.assertFalse(resumed)
+
+            self.assertEqual(
+                bundle["cv_folds"], 1
+            )
+
+            self.assertEqual(
+                bundle["validation_method"],
+                "inner_holdout",
+            )
+
+            self.assertEqual(
+                bundle["validation_fraction"],
+                0.20,
+            )
+
+            self.assertEqual(
+                bundle["train_rows"],
+                len(train),
+            )
+
+            saved = joblib.load(path)
+
+            scaler = (
+                saved["pipeline"]
+                .named_steps["prep"]
+                .named_transformers_["numeric"]
+                .named_steps["scale"]
+            )
+
+            self.assertAlmostEqual(
+                scaler.mean_[0],
+                train["return_0"].mean(),
+            )
+    def test_validation_method_changes_checkpoint(self):
+        train = make_training_data()
+
+        with tempfile.TemporaryDirectory() as folder:
+            first, first_path, _ = fit_small(
+                train,
+                folder,
+            )
+
+            second, second_path, resumed = fit_small(
+                train,
+                folder,
+                validation_fraction=0.20,
+            )
+
+            self.assertFalse(resumed)
+
+            self.assertNotEqual(
+                first_path,
+                second_path,
+            )
+
+            self.assertNotEqual(
+                first["signature"],
+                second["signature"],
+            )
+
+    def test_inner_holdout_checkpoint_resume(self):
+        train = make_training_data()
+
+        with tempfile.TemporaryDirectory() as folder:
+            first, path, _ = fit_small(
+                train,
+                folder,
+                validation_fraction=0.20,
+            )
+
+            with patch(
+                    "src.training.tune_model",
+                    side_effect=AssertionError("Retuned"),
+            ):
+                second, reused_path, resumed = fit_small(
+                    train,
+                    folder,
+                    validation_fraction=0.20,
+                )
+
+            self.assertTrue(resumed)
+
+            self.assertEqual(
+                path,
+                reused_path,
+            )
+
+            self.assertEqual(
+                first["signature"],
+                second["signature"],
             )

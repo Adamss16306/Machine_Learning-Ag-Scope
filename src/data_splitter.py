@@ -202,3 +202,155 @@ def expanding_cv(train, n_splits=5):
         folds.append((retained, validation))
 
     return folds
+
+def walk_forward_blocks(
+    first_test_date,
+    end_test_date,
+    final_test_start,
+    test_months=1,
+    step_months=1,
+):
+    """Generate chronological walk-forward test blocks."""
+
+    current = pd.to_datetime(first_test_date, utc=True)
+    end = pd.to_datetime(end_test_date, utc=True)
+    final_start = pd.to_datetime(final_test_start, utc=True)
+
+    if not current < final_start < end:
+        raise ValueError("Invalid walk-forward date range.")
+
+    if test_months < 1 or step_months < 1:
+        raise ValueError("Window and step must be positive.")
+
+    if test_months != step_months:
+        raise ValueError("Test blocks must be contiguous.")
+
+    blocks = []
+
+    while current < final_start:
+        next_date = min(
+            current + pd.DateOffset(months=test_months),
+            final_start,
+        )
+
+        blocks.append((current, next_date))
+
+        current += pd.DateOffset(months=step_months)
+
+    blocks.append((final_start, end))
+
+    return blocks
+
+def walk_forward_split(
+    frame,
+    test_start,
+    test_end,
+    window_type,
+    start_date,
+    rolling_months=12,
+):
+    """Create a purged expanding or rolling walk-forward split."""
+
+    _check_frame(frame)
+
+    test_start = pd.to_datetime(test_start, utc=True)
+    test_end = pd.to_datetime(test_end, utc=True)
+    start_date = pd.to_datetime(start_date, utc=True)
+
+    if not start_date < test_start < test_end:
+        raise ValueError("Invalid walk-forward split dates.")
+
+    if window_type not in ("expanding", "rolling"):
+        raise ValueError("Invalid window type.")
+
+    if rolling_months < 1:
+        raise ValueError("Rolling months must be positive.")
+
+    # Determine the training window start.
+    if window_type == "expanding":
+        train_start = start_date
+
+    else:
+        train_start = max(
+            start_date,
+            test_start - pd.DateOffset(months=rolling_months),
+        )
+
+    # Select candidate training rows.
+    train_candidates = np.flatnonzero(
+        (frame["decision_time"] >= train_start)
+        & (frame["decision_time"] < test_start)
+    )
+
+    # Select testing rows.
+    test_indices = np.flatnonzero(
+        (frame["decision_time"] >= test_start)
+        & (frame["decision_time"] < test_end)
+    )
+
+    if len(train_candidates) == 0:
+        raise ValueError("Empty training window.")
+
+    if len(test_indices) == 0:
+        raise ValueError("Empty testing window.")
+
+    # Remove training labels that overlap the test period.
+    train_indices = _purged_train(
+        frame,
+        train_candidates,
+        test_start,
+    )
+
+    train = frame.iloc[train_indices].reset_index(drop=True)
+    test = frame.iloc[test_indices].reset_index(drop=True)
+
+    # Store split information for reproducibility.
+    info = {
+        "window_type": window_type,
+        "train_start": train_start,
+        "test_start": test_start,
+        "test_end": test_end,
+        "train_candidates": len(train_candidates),
+        "purged_rows": len(train_candidates) - len(train_indices),
+        "train_rows": len(train),
+        "test_rows": len(test),
+    }
+
+    return train, test, info
+
+
+def inner_holdout(train, validation_fraction=0.20):
+    """Create a chronological, purged inner validation split."""
+
+    _check_frame(train)
+
+    if not 0 < validation_fraction < 1:
+        raise ValueError(
+            "Validation fraction must be between 0 and 1."
+        )
+
+    split_position = int(
+        len(train) * (1 - validation_fraction)
+    )
+
+    if split_position <= 0 or split_position >= len(train):
+        raise ValueError("Insufficient rows for inner holdout.")
+
+    train_candidates = np.arange(split_position)
+
+    validation_indices = np.arange(
+        split_position,
+        len(train)
+    )
+
+    validation_start = train.iloc[
+        split_position
+    ]["decision_time"]
+
+    train_indices = _purged_train(
+        train,
+        train_candidates,
+        validation_start
+    )
+
+    return train_indices, validation_indices

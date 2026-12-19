@@ -31,6 +31,8 @@ def _signature(
     random_state,
     n_jobs,
     grid,
+    validation_fraction=None,
+
 ):
     """Identify the training inputs, settings, code, and dependencies."""
 
@@ -58,6 +60,7 @@ def _signature(
         "dtypes": train[columns].dtypes.astype(str).tolist(),
         "selection": "f1_then_accuracy_then_candidate_order",
         "python": platform.python_version(),
+        "validation_fraction": validation_fraction,
         "packages": {
             package: version(package)
             for package in (
@@ -138,6 +141,7 @@ def train_and_checkpoint(
     n_jobs=1,
     verbose=1,
     param_grid=None,
+    validation_fraction=None,
 ):
     """Return (bundle, checkpoint_path, resumed).
 
@@ -171,6 +175,7 @@ def train_and_checkpoint(
         random_state,
         n_jobs,
         grid,
+        validation_fraction=validation_fraction,
     )
 
     path = Path(checkpoint_dir) / (
@@ -209,6 +214,7 @@ def train_and_checkpoint(
         n_jobs=n_jobs,
         verbose=verbose,
         param_grid=grid,
+        validation_fraction=validation_fraction,
     )
 
     if verbose:
@@ -242,7 +248,19 @@ def train_and_checkpoint(
         "first_decision_time": train["decision_time"].min(),
         "last_decision_time": train["decision_time"].max(),
         "last_target_time": train["target_time"].max(),
-        "cv_folds": n_splits,
+        "cv_folds": (
+    n_splits
+    if validation_fraction is None
+    else 1
+),
+
+"validation_method": (
+    "expanding_cv"
+    if validation_fraction is None
+    else "inner_holdout"
+),
+
+"validation_fraction": validation_fraction,
         "random_state": random_state,
         "training_seconds": perf_counter() - started,
     }

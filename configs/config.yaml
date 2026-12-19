@@ -40,3 +40,30 @@ part_a:
   cv_folds: 5
   n_jobs: 2
   results_path: results/summary/part_a
+
+part_b:
+  start_date: "2015-01-01"
+  first_test_date: "2016-01-01"
+  end_test_date: "2026-12-01"
+
+  window_types:
+    - expanding
+    - rolling
+
+  rolling_months: 12
+  test_months: 1
+  step_months: 1
+
+  final_test_start: "2026-10-01"
+
+  purge_overlapping_labels: true
+
+  inner_validation_fraction: 0.20
+
+  scoring: f1
+  n_jobs: 2
+  fast_mode: false
+
+  bootstrap_iterations: 2000
+
+  results_path: results/summary/part_b

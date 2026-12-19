@@ -9,7 +9,10 @@ import pandas as pd
 from pandas.testing import assert_frame_equal
 from sklearn.preprocessing import StandardScaler
 
-from src.data_splitter import expanding_cv
+from src.data_splitter import (
+    expanding_cv,
+    inner_holdout,
+)
 from src.feature_engineering import NUMERIC
 from src.models import make_pipeline
 from src.tuning import tune_model
@@ -209,4 +212,130 @@ class TestTuning(unittest.TestCase):
                 param_grid={
                     "model__does_not_exist": [1],
                 },
+            )
+
+    def test_inner_holdout_tuning(self):
+        train = make_training_data()
+        original = train.copy(deep=True)
+
+        params, results = tune_model(
+            "naive_bayes",
+            train,
+            validation_fraction=0.20,
+            n_jobs=1,
+            verbose=0,
+            param_grid={
+                "model__var_smoothing": [
+                    1e-9,
+                    1e-7,
+                ],
+            },
+        )
+
+        self.assertEqual(len(results), 2)
+
+        self.assertEqual(
+            params,
+            results.loc[0, "params"],
+        )
+
+        self.assertIn(
+            "split0_test_f1",
+            results.columns,
+        )
+
+        self.assertNotIn(
+            "split1_test_f1",
+            results.columns,
+        )
+
+        expected = results.sort_values(
+            [
+                "mean_test_f1",
+                "mean_test_accuracy",
+                "candidate_id",
+            ],
+            ascending=[False, False, True],
+            kind="stable",
+        ).reset_index(drop=True)
+
+        assert_frame_equal(results, expected)
+        assert_frame_equal(train, original)
+
+    def test_inner_holdout_preprocessing_leakage(self):
+        train = make_training_data()
+
+        pipeline = make_pipeline("naive_bayes")
+
+        pipeline.set_params(
+            prep__numeric__scale=RecordingScaler()
+        )
+
+        RecordingScaler.fitted_means.clear()
+
+        with patch(
+            "src.tuning.make_pipeline",
+            return_value=pipeline,
+        ):
+            tune_model(
+                "naive_bayes",
+                train,
+                validation_fraction=0.20,
+                n_jobs=1,
+                verbose=0,
+                param_grid={
+                    "model__var_smoothing": [
+                        1e-9,
+                        1e-7,
+                    ],
+                },
+            )
+
+        train_ids, val_ids = inner_holdout(
+            train,
+            validation_fraction=0.20,
+        )
+
+        expected_mean = train.iloc[
+            train_ids
+        ]["return_0"].mean()
+
+        self.assertEqual(
+            len(RecordingScaler.fitted_means),
+            2,
+        )
+
+        np.testing.assert_allclose(
+            RecordingScaler.fitted_means,
+            [expected_mean, expected_mean],
+        )
+
+    def test_invalid_validation_fraction(self):
+        train = make_training_data()
+
+        for fraction in (0, 1, -0.1, 1.1):
+            with self.subTest(fraction=fraction):
+                with self.assertRaises(ValueError):
+                    tune_model(
+                        "naive_bayes",
+                        train,
+                        validation_fraction=fraction,
+                        verbose=0,
+                    )
+    def test_inner_holdout_unavailable_outcomes(self):
+        train = make_training_data()
+
+        train["target_time"] = (
+            train["target_time"]
+            + pd.Timedelta(days=365)
+        )
+
+        with self.assertRaisesRegex(
+            ValueError, "No training rows"
+        ):
+            tune_model(
+                "naive_bayes",
+                train,
+                validation_fraction=0.20,
+                verbose=0,
             )

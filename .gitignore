@@ -28,3 +28,6 @@ saved_models/*
 # Local experiment checkpoints and prediction caches
 results/summary/part_a/checkpoints/
 results/summary/part_a/evaluations/
+results/summary/part_b/checkpoints/
+
+results/summary/part_b/walk_forward_predictions.csv

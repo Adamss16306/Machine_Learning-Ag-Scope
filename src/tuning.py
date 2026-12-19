@@ -6,7 +6,10 @@ import pandas as pd
 from sklearn.metrics import f1_score, make_scorer
 from sklearn.model_selection import GridSearchCV
 
-from src.data_splitter import expanding_cv
+from src.data_splitter import (
+    expanding_cv,
+    inner_holdout,
+)
 from src.feature_engineering import FEATURES
 from src.models import make_pipeline, parameter_grid
 
@@ -20,6 +23,7 @@ def tune_model(
     n_jobs=1,
     verbose=1,
     param_grid=None,
+    validation_fraction=None,
 ):
     """Return selected parameters and ranked CV results.
 
@@ -38,10 +42,18 @@ def tune_model(
         )
 
     # Build the folds before fitting any preprocessing or model.
-    folds = expanding_cv(
-        train,
-        n_splits=n_splits,
-    )
+    if validation_fraction is None:
+        folds = expanding_cv(
+            train,
+            n_splits=n_splits,
+        )
+    else:
+        folds = [
+            inner_holdout(
+                train,
+                validation_fraction=validation_fraction,
+            )
+        ]
 
     pipeline = make_pipeline(
         name,
