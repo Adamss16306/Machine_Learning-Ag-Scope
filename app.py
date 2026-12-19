@@ -21,6 +21,7 @@ from dashboard.training import evaluation_payload, fit_bundle, predict, train_co
 from dashboard.tuning import tune
 from dashboard.visualization import importance_plot
 
+from dashboard.ui import MODEL_LABELS, choose_bar, day_label, heading, prediction_cards, setup
 from dashboard.part_a import (
     DEFAULT_MODEL, MODEL_OPTIONS, show_report, show_predictions,
 )
@@ -123,6 +124,8 @@ def show_silver(model, action):
     dataset_choices = ["Repository XAGUSD dataset", "Upload CSV"] if DATA_PATH.is_file() else ["Upload CSV"]
     dataset = st.selectbox("Dataset", dataset_choices)
     if dataset == "Upload CSV":
+        st.caption("Use 4-hour bars from 2015–2026. Include timestamp (Unix milliseconds), open, high, low, close and volume. "
+                   "Prediction needs at least 37 bars. Training needs a longer history covering both classes.")
         upload = st.file_uploader("OHLCV CSV", type="csv", key="silver_upload")
         content = upload.getvalue() if upload else None
     else:
@@ -166,8 +169,7 @@ def show_silver(model, action):
 
     st.subheader("Predict three horizons")
     if features is not None:
-        timestamp_options = features["decision_time"].iloc[::-1].tolist()
-        selected = st.selectbox("Bar closing timestamp (UTC)", timestamp_options)
+        selected = choose_bar(features)
         row = features.loc[features["decision_time"].eq(selected), FEATURES]
         st.caption("For historical timestamps, this is an illustrative prediction with the selected fitted model, not a historical out-of-sample backtest.")
         results = []
@@ -177,11 +179,14 @@ def show_silver(model, action):
                 "horizon_days": horizon, "direction": "Up" if label[0] else "Down / unchanged",
                 "probability_up": float(prob[0]),
             })
-        st.dataframe(pd.DataFrame(results), hide_index=True)
+        prediction_cards((r["horizon_days"], model, r["direction"], r["probability_up"], "probability")
+                         for r in results)
+        with st.expander("Prediction table"):
+            st.dataframe(pd.DataFrame(results), hide_index=True)
     else:
         st.info("Upload OHLCV bars to predict at a timestamp.")
 
-    for tab, horizon in zip(st.tabs([f"{h} days" for h in HORIZONS]), HORIZONS):
+    for tab, horizon in zip(st.tabs([day_label(h) for h in HORIZONS]), HORIZONS):
         with tab:
             display_bundle(bundles[horizon])
 
@@ -235,27 +240,29 @@ def generic_training(raw, target, positive, name, feature_columns):
     return result
 
 
-def generic_predict_form(bundle):
-    with st.form("generic_prediction"):
+def generic_predict_form(bundle, form_id):
+    with st.form(f"generic_prediction_{form_id}"):
         st.subheader("Enter feature values")
         values = {}
-        for column in bundle["features"]:
+        fields = st.columns(2)
+        for index, column in enumerate(bundle["features"]):
+            field = fields[index % 2]
             if column in bundle["numeric"]:
-                values[column] = st.number_input(
+                values[column] = field.number_input(
                     column, value=bundle["numeric_defaults"][column],
-                    key=f"numeric_{column}",
+                    key=f"numeric_{form_id}_{column}",
                 )
             else:
-                value = st.text_input(
+                value = field.text_input(
                     column, value=bundle["category_defaults"][column],
-                    key=f"category_{column}",
+                    key=f"category_{form_id}_{column}",
                 )
                 values[column] = value if value else np.nan
-        submitted = st.form_submit_button("Predict")
+        submitted = st.form_submit_button("Predict", type="primary", icon=":material/arrow_forward:", icon_position="right")
     if submitted:
         labels, probabilities = predict(bundle, pd.DataFrame([values]))
         predicted = bundle["positive"] if labels[0] else bundle["negative"]
-        st.write(f"Predicted {bundle['target']}: **{predicted}**")
+        st.text(f"Predicted {bundle['target']}: {predicted}")
         st.metric(f"Probability of {bundle['positive']}", f"{probabilities[0]:.1%}")
 
 
@@ -265,11 +272,14 @@ def show_generic(name, action):
         if not options:
             st.info("No generic model is installed. Train one and export its joblib file.")
             return
-        path = st.selectbox("Saved generic model", options, format_func=lambda p: p.name)
+        path = st.selectbox("Saved generic model", options, format_func=lambda p: MODEL_LABELS.get(p.stem.removeprefix("generic_"), p.stem))
+        form_id = path.stem
         bundle = load_saved(str(path), path.stat().st_mtime_ns)
         if bundle.get("mode") != "generic":
             raise ValueError("The selected file is not a generic model bundle.")
     else:
+        st.caption("Upload a CSV with at least one predictor and a target with exactly two classes. "
+                   "Choose which class counts as positive before training.")
         upload = st.file_uploader("Generic classification CSV", type="csv", key="generic_upload")
         if upload is None:
             return
@@ -278,14 +288,17 @@ def show_generic(name, action):
         targets = [column for column in raw if raw[column].dropna().astype(str).nunique() == 2]
         if not targets:
             raise ValueError("The CSV needs a target column with exactly two observed classes.")
-        target = st.selectbox("Binary target", targets)
-        positive = st.selectbox("Positive class", sorted(raw[target].dropna().astype(str).unique()))
+        left, right = st.columns(2)
+        target = left.selectbox("Binary target", targets)
+        positive = right.selectbox("Positive class", sorted(raw[target].dropna().astype(str).unique()),
+                                   help="This value is encoded as 1. The other value is encoded as 0.")
         possible_features = [column for column in raw if column != target]
         selected = st.multiselect("Predictor columns", possible_features, default=possible_features)
         if not selected:
             st.info("Select at least one predictor.")
             return
         key = ("generic", csv_id(content), name, target, positive, tuple(selected))
+        form_id = csv_id(repr(key).encode())
         if st.button("Train generic model", type="primary"):
             with st.spinner("Running stratified cross-validation…"):
                 trained = generic_training(raw, target, positive, name, selected)
@@ -296,42 +309,56 @@ def show_generic(name, action):
         bundle = saved[1]
         export = io.BytesIO()
         joblib.dump(bundle, export, compress=3)
-        st.download_button("Download trained model", export.getvalue(), f"generic_{name}.joblib")
+
     if bundle.get("source_run") == "generic-iris-example":
         st.caption("Built-in example: scikit-learn Iris data, versicolor vs virginica. Train with your own CSV for other targets.")
-    st.caption(f"Model: {bundle['model']} | Class 0: {bundle['negative']} | Class 1: {bundle['positive']}")
-    display_bundle(bundle)
-    generic_predict_form(bundle)
+    st.text(f"Target: {bundle['target']}\nClass 0: {bundle['negative']}    ·    Class 1: {bundle['positive']}")
+    generic_predict_form(bundle, form_id)
+    if action == "Train":
+        st.download_button("Download trained model", export.getvalue(), f"generic_{name}.joblib",
+                           icon=":material/download:")
+    with st.expander("Model performance and feature importance"):
+        display_bundle(bundle)
 
 
 def run_app():
-    st.set_page_config(page_title="Ag-Scope | Silver Direction", page_icon="📈", layout="wide")
-    st.title("Ag-Scope")
-    st.caption("Silver market analysis · 4-hour OHLCV · Binary direction classification")
-    st.sidebar.header("Analysis settings")
-    st.sidebar.caption("Class 1 = Up · Class 0 = Down or unchanged")
-    st.info("Academic historical-data experiment, not investment advice. Predictions are model estimates, not guarantees.")
-    mode = st.sidebar.radio("Mode", ["Time-series mode", "Generic tabular mode", "Part A results", "Part B results"])
-    if mode == "Part B results":
-        from dashboard.part_b import show_walk_forward
-        show_walk_forward()
-        return
-    if mode == "Part A results":
-        show_report()
-        return
-    action = st.sidebar.radio("Model source", ["Load saved", "Train"])
-    name = None
-    if mode == "Time-series mode" and action == "Load saved":
-        name = st.sidebar.selectbox("Model", [DEFAULT_MODEL, *MODEL_OPTIONS])
-    elif action == "Train":
-        name = st.sidebar.selectbox("Model", MODEL_NAMES, index=MODEL_NAMES.index("DecisionTree"))
+    st.set_page_config(page_title="Ag-Scope | Classification", page_icon="📈", layout="wide")
+    mode = setup()
+    generic = mode == "Generic tabular mode"
     try:
-        if mode == "Time-series mode":
-            show_silver(name, action)
-        else:
+        if mode == "Part B results":
+            from dashboard.part_b import show_walk_forward
+            show_walk_forward()
+            return
+        if mode == "Part A results":
+            show_report()
+            return
+        action = st.sidebar.radio("Model source", ["Load saved", "Train"], horizontal=True)
+        name = None
+        if not generic and action == "Load saved":
+            name = st.sidebar.selectbox("Model", [DEFAULT_MODEL, *MODEL_OPTIONS],
+                                        help="CV-selected uses the best training cross-validation F1 for each horizon.")
+        elif action == "Train":
+            name = st.sidebar.selectbox("Model", MODEL_NAMES, index=MODEL_NAMES.index("DecisionTree"))
+            st.sidebar.html('<div class="ag-note">Training uses five validation folds and one parameter setting. '
+                            'Your results stay in this session.</div>')
+        if generic:
+            heading("Classification  /  Tabular data", "Binary classification",
+                    "Use the example model to predict a class, or choose Train to upload your own data."
+                    if action == "Load saved" else "Choose a target, train a model and try a prediction.")
             show_generic(name, action)
+        else:
+            st.sidebar.html('<div class="ag-note">Class 1 = Up<br>Class 0 = Down or unchanged</div>')
+            heading("Silver  /  XAGUSD  ·  4H", "Silver direction",
+                    "Choose a closing time to compare predictions for 1, 7 and 30 days."
+                    if action == "Load saved" else "Train a model for all three horizons using chronological validation.")
+            show_silver(name, action)
     except (ValueError, KeyError, OSError, pd.errors.ParserError) as exc:
         st.error(str(exc))
+    finally:
+        if not generic:
+            st.caption("Academic study of historical silver prices. Predictions are estimates and do not constitute investment advice.")
+
 
 def run_features():
     bars = read_clean()

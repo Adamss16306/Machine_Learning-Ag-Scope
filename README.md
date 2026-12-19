@@ -38,9 +38,11 @@ Open the local URL printed by Streamlit. For an authorized Streamlit Cloud deplo
 
 ### Dashboard
 
+Open the sidebar to change modes and switch between saved models and training. On small screens, use **Menu** at the upper left. In the prediction views, expand the table or performance section for details. In generic training, the selected positive target value becomes class 1 and the other value becomes class 0.
+
 - **Time-series mode → Load saved** uses Adam's original fitted pipelines and 18 predictors at the H4 closing time. Choose the CV winner for each horizon or one of the five model families. SVM outputs are decision margins. Other model scores are probabilities of Up. Historical selections can include training dates.
 - **Part A results** shows the team's original test metrics, baseline comparisons, confusion matrices, ROC plots and feature importance for the three CV winners. The results apply to the original experiment, independent of uploads.
-- **Part B results** compares expanding and rolling windows for each model or baseline. The table shows unweighted means over test blocks. The chart and CSV download use the original block scores.
+- **Part B results** compares expanding and rolling windows for each model or baseline. The table averages valid test blocks with equal weight and lists the count for each metric. Single-class blocks have no ROC AUC or balanced accuracy. Those two averages use 130, 129 and 98 blocks at 1, 7 and 30 days respectively in the published run. The chart and CSV download use the original block scores.
 - **Time-series mode → Train** is a separate interactive demonstration with one candidate and five chronological CV folds. It uses the same closing-time features and labels and does not overwrite the original exports. CSV uploads need timestamp (H4 open, Unix milliseconds), open, high, low, close and volume in the configured date range.
 - **Generic tabular mode** supports a binary Iris example, CSV training, stratified validation, a prediction form and download of trained bundles. Only use trusted joblib files.
 
