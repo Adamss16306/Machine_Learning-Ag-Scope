@@ -28,11 +28,11 @@ def gap_crosses_weekend(previous, current):
     days = pd.date_range(previous.normalize(), current.normalize(), freq="D")
     return bool((days.day_of_week >= 5).any())
 
-def clean_bars(source, diagnostics=False):
+def clean_bars(source, diagnostics=False, *, end_exclusive=DATA_END):
     raw = pd.read_csv(source, usecols=COLUMNS)
     milliseconds = pd.to_numeric(raw["timestamp"], errors="coerce")
     excluded_early = milliseconds.lt(START.value // 10**6)
-    excluded_late = milliseconds.ge(DATA_END.value // 10**6)
+    excluded_late = milliseconds.ge(end_exclusive.value // 10**6)
     frame = raw.loc[~(excluded_early | excluded_late), COLUMNS].copy()
     frame["timestamp"] = pd.to_datetime(
         milliseconds.loc[frame.index], unit="ms", utc=True, errors="coerce"
@@ -64,7 +64,7 @@ def clean_bars(source, diagnostics=False):
     conflicts = usable["timestamp"].duplicated(keep=False)
     clean = usable.loc[~conflicts].reset_index(drop=True)
     if clean.empty:
-        raise ValueError("No usable OHLCV bars in 2015–2026 UTC")
+        raise ValueError("No usable completed OHLCV bars in the selected date range.")
 
     if not diagnostics:
         return clean

@@ -43,8 +43,23 @@ Open the sidebar to change modes and switch between saved models and training. O
 - **Time-series mode → Load saved** uses Adam's original fitted pipelines and 18 predictors at the H4 closing time. Choose the CV winner for each horizon or one of the five model families. SVM outputs are decision margins. Other model scores are probabilities of Up. Historical selections can include training dates.
 - **Part A results** shows the team's original test metrics, baseline comparisons, confusion matrices, ROC plots and feature importance for the three CV winners. The results apply to the original experiment, independent of uploads.
 - **Part B results** compares expanding and rolling windows for each model or baseline. The table averages valid test blocks with equal weight and lists the count for each metric. Single-class blocks have no ROC AUC or balanced accuracy. Those two averages use 130, 129 and 98 blocks at 1, 7 and 30 days respectively in the published run. The chart and CSV download use the original block scores.
-- **Time-series mode → Train** is a separate interactive demonstration with one candidate and five chronological CV folds. It uses the same closing-time features and labels and does not overwrite the original exports. CSV uploads need timestamp (H4 open, Unix milliseconds), open, high, low, close and volume in the configured date range.
+- **Time-series mode → Train** is a separate interactive demonstration with one candidate and five chronological CV folds. It uses the same closing-time features and labels and does not overwrite the original exports. CSV uploads need timestamp (H4 open, Unix milliseconds), open, high, low, close and volume from 2015 onward. Uploads exclude bars still forming. The original study date range is unchanged.
 - **Generic tabular mode** supports a binary Iris example, CSV training, stratified validation, a prediction form and download of trained bundles. Only use trusted joblib files.
+
+### Online market data
+
+Select **Time-series mode → Load saved → Dataset → Online XAG/USD · OANDA Practice → Update market data**. No account is needed for repository data or CSV uploads. The update button requests 500 four-hour XAG/USD bid candles aligned to midnight UTC. It ignores unfinished candles, requires at least 37 completed bars and reuses responses for up to 60 seconds. It never sends an order, edits the repository dataset, combines feeds or retrains the saved models.
+
+For online updates only, configure an [OANDA practice account](https://developer.oanda.com/rest-live-v20/development-guide/) with access to XAG/USD and a matching [API token](https://developer.oanda.com/rest-live-v20/authentication/). Put the following two values in the app's private Streamlit secrets or a local `.streamlit/secrets.toml` at the repository root. The same names are supported as environment variables.
+
+```toml
+OANDA_PRACTICE_ACCOUNT_ID = "your-practice-account-id"
+OANDA_PRACTICE_TOKEN = "your-practice-token"
+```
+
+Restart Streamlit after configuration. Keep these values private. Never commit the secrets file or share a token in chat. Check the provider's data permissions before enabling shared or public access. The app caches market bars across sessions. A failed update keeps the last successful snapshot in the current session with a warning, or shows no online prediction if none exists.
+
+All three outputs are classifications relative to the selected close. A target is 1, 7 or 30 calendar days after that close, even for historical examples. Evaluation uses the first available close at or after the target. A delayed feed or a closed market can make the latest bar older than today. OANDA volume counts price updates, which can differ from the study feed. The original Part A evaluation does not measure performance on these new candles.
 
 ### Reproduce Sarah's audit and exploratory analysis
 

@@ -21,7 +21,8 @@ from dashboard.training import evaluation_payload, fit_bundle, predict, train_co
 from dashboard.tuning import tune
 from dashboard.visualization import importance_plot
 
-from dashboard.ui import MODEL_LABELS, choose_bar, day_label, heading, prediction_cards, setup
+from dashboard.ui import MODEL_LABELS, choose_bar, day_label, heading, prediction_cards, setup, target_date
+from dashboard.market import BAR, ONLINE, market_panel
 from dashboard.part_a import (
     DEFAULT_MODEL, MODEL_OPTIONS, show_report, show_predictions,
 )
@@ -39,6 +40,10 @@ def csv_id(content):
 @st.cache_data(show_spinner=False)
 def prepare_silver(content):
     bars = clean_bars(io.BytesIO(content))
+    return prepare_bars(bars)
+
+
+def prepare_bars(bars):
     features = build_part_a_features(bars)
     labeled = add_part_a_targets(features, HORIZONS)
     # Sarah's interactive trainer uses timestamp as the decision and purge boundary.
@@ -122,39 +127,52 @@ def silver_training(labeled, model):
 
 def show_silver(model, action):
     dataset_choices = ["Repository XAGUSD dataset", "Upload CSV"] if DATA_PATH.is_file() else ["Upload CSV"]
-    dataset = st.selectbox("Dataset", dataset_choices)
-    if dataset == "Upload CSV":
-        st.caption("Use 4-hour bars from 2015–2026. Include timestamp (Unix milliseconds), open, high, low, close and volume. "
-                   "Prediction needs at least 37 bars. Training needs a longer history covering both classes.")
+    if action == "Load saved":
+        dataset_choices.append(ONLINE)
+    dataset = st.selectbox("Dataset", dataset_choices, help="For an internet update choose Online XAG/USD, "
+                           "then Update market data. Repository data is a fixed historical file."
+                           if action == "Load saved" else "Use a long history for training.")
+    if st.session_state.get("previous_dataset") != dataset:
+        st.session_state.pop("silver_close", None)
+        st.session_state.previous_dataset = dataset
+    if dataset == ONLINE:
+        snapshot = market_panel()
+        if snapshot is None:
+            return
+        bars, features = snapshot
+    elif dataset == "Upload CSV":
+        st.caption("Use 4-hour bars from 2015 onward. Include timestamp (Unix milliseconds at open), "
+                   "open, high, low, close and volume. Prediction needs 37 completed bars or more. "
+                   "Training needs a longer history covering both classes.")
         upload = st.file_uploader("OHLCV CSV", type="csv", key="silver_upload")
-        content = upload.getvalue() if upload else None
+        if upload is None:
+            return
+        content = upload.getvalue()
+        if st.session_state.get("upload_id") != csv_id(content):
+            st.session_state.pop("silver_close", None)
+            st.session_state.upload_id = csv_id(content)
+        # Keep the course date range fixed in its audit. Newer uploads are allowed for the app.
+        cutoff = pd.Timestamp.now(tz="UTC") - BAR + pd.Timedelta(milliseconds=1)
+        bars = clean_bars(io.BytesIO(content), end_exclusive=cutoff)
+        features, labeled = prepare_bars(bars)
     else:
         content = DATA_PATH.read_bytes()
-
-    features = None
-    labeled = None
-    if content is not None:
+        bars = clean_bars(io.BytesIO(content))
         features, labeled = prepare_silver(content)
 
-    if features is not None:
-        with st.expander("Dataset preview & exploratory analysis"):
-            bars = clean_bars(io.BytesIO(content))
-            a, b, c = st.columns(3)
-            a.metric("Usable bars", f"{len(bars):,}")
-            b.metric("First bar", str(bars.timestamp.min().date()))
-            c.metric("Last bar", str(bars.timestamp.max().date()))
-            st.line_chart(bars.set_index("timestamp")[["close"]])
-            st.dataframe(bars.tail(10), hide_index=True)
-            if dataset == "Repository XAGUSD dataset":
-                from dashboard import OUT
-                for figure in ("eda_class_balance.png", "eda_distribution_and_annual.png", "eda_autocorrelation.png", "eda_seasonality.png", "eda_regimes.png", "eda_correlation.png"):
-                    if (OUT / figure).exists():
-                        st.image(str(OUT / figure), width="stretch")
-
+    with st.expander("Dataset preview & exploratory analysis"):
+        a, b, c = st.columns(3)
+        a.metric("Usable bars", f"{len(bars):,}")
+        b.metric("First bar", str(bars.timestamp.min().date()))
+        c.metric("Last bar", str(bars.timestamp.max().date()))
+        st.line_chart(bars.set_index("timestamp")[["close"]])
+        st.dataframe(bars.tail(10), hide_index=True)
+        if dataset == "Repository XAGUSD dataset":
+            from dashboard import OUT
+            for figure in ("eda_class_balance.png", "eda_distribution_and_annual.png", "eda_autocorrelation.png", "eda_seasonality.png", "eda_regimes.png", "eda_correlation.png"):
+                if (OUT / figure).exists():
+                    st.image(str(OUT / figure), width="stretch")
     if action == "Train":
-        if labeled is None:
-            st.info("Select or upload an OHLCV CSV to train.")
-            return
         key = ("silver", model, csv_id(content))
         if st.button("Train three horizons", type="primary"):
             with st.spinner("Training and evaluating three horizons…"):
@@ -176,11 +194,12 @@ def show_silver(model, action):
         for horizon, bundle in bundles.items():
             label, prob = predict(bundle, row)
             results.append({
-                "horizon_days": horizon, "direction": "Up" if label[0] else "Down / unchanged",
+                "horizon_days": horizon, "Target (UTC)": target_date(selected, horizon),
+                "direction": "Up" if label[0] else "Down / unchanged",
                 "probability_up": float(prob[0]),
             })
-        prediction_cards((r["horizon_days"], model, r["direction"], r["probability_up"], "probability")
-                         for r in results)
+        prediction_cards(((r["horizon_days"], model, r["direction"], r["probability_up"], "probability")
+                         for r in results), selected)
         with st.expander("Prediction table"):
             st.dataframe(pd.DataFrame(results), hide_index=True)
     else:
@@ -350,7 +369,7 @@ def run_app():
         else:
             st.sidebar.html('<div class="ag-note">Class 1 = Up<br>Class 0 = Down or unchanged</div>')
             heading("Silver  /  XAGUSD  ·  4H", "Silver direction",
-                    "Choose a closing time to compare predictions for 1, 7 and 30 days."
+                    "Choose Online XAG/USD to update market data, or explore a historical close. Compare the direction after 1, 7 and 30 days."
                     if action == "Load saved" else "Train a model for all three horizons using chronological validation.")
             show_silver(name, action)
     except (ValueError, KeyError, OSError, pd.errors.ParserError) as exc:

@@ -40,3 +40,6 @@ results/summary/dashboard/
 
 results/summary/part_b/checkpoints/
 results/summary/part_b/walk_forward_predictions.csv
+
+# Local Streamlit credentials
+.streamlit/secrets.toml
