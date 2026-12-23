@@ -92,6 +92,9 @@ class TestTuning(unittest.TestCase):
             "std_test_accuracy", results.columns
         )
         self.assertIn(
+            "std_test_balanced_accuracy", results.columns
+        )
+        self.assertIn(
             "split2_test_f1", results.columns
         )
         self.assertNotIn(
@@ -100,7 +103,7 @@ class TestTuning(unittest.TestCase):
 
         expected = results.sort_values(
             [
-                "mean_test_f1",
+                "mean_test_balanced_accuracy",
                 "mean_test_accuracy",
                 "candidate_id",
             ],

@@ -62,6 +62,7 @@ def tune_model(
                 f1_score,
                 zero_division=0,
             ),
+            "balanced_accuracy": "balanced_accuracy",
         },
         cv=folds,
         refit=False,
@@ -88,7 +89,10 @@ def tune_model(
     )
 
     scores = results[
-        ["mean_test_f1", "mean_test_accuracy"]
+        [
+            "mean_test_balanced_accuracy",
+            "mean_test_accuracy",
+        ]
     ]
 
     if not np.isfinite(
@@ -98,10 +102,11 @@ def tune_model(
             "Non-finite cross-validation scores were produced."
         )
 
-    # Select by F1, then accuracy, then original candidate order.
+    # Select by balanced accuracy, then accuracy,
+    # then original candidate order.
     results = results.sort_values(
         [
-            "mean_test_f1",
+            "mean_test_balanced_accuracy",
             "mean_test_accuracy",
             "candidate_id",
         ],

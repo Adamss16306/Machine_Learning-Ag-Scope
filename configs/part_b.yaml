@@ -60,7 +60,7 @@ part_b:
 
   inner_validation_fraction: 0.20
 
-  scoring: f1
+  scoring: balanced_accuracy
   n_jobs: 2
   fast_mode: false
 

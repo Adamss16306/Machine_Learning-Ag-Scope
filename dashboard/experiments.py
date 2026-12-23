@@ -89,7 +89,7 @@ def run_part_a():
             })
         comparison = pd.DataFrame(horizon_rows)
         winners.append(comparison.sort_values(
-            ["cv_mean_test_f1", "cv_mean_test_accuracy"],
+            ["cv_mean_test_balanced_accuracy", "cv_mean_test_accuracy"],
             ascending=False, kind="stable",
         ).iloc[0].to_dict())
 

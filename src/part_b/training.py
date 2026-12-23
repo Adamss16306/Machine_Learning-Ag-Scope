@@ -58,8 +58,7 @@ def _signature(
         "grid": grid,
         "columns": columns,
         "dtypes": train[columns].dtypes.astype(str).tolist(),
-        "selection": "f1_then_accuracy_then_candidate_order",
-        "python": platform.python_version(),
+        "selection": "balanced_accuracy_then_roc_auc_then_candidate_order",        "python": platform.python_version(),
         "validation_fraction": validation_fraction,
         "packages": {
             package: version(package)

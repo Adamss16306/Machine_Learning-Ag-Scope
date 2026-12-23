@@ -71,7 +71,7 @@ def year_selection(predictions):
                 })
                 continue
             ranking = summarize(history, ["window", "model"]).sort_values(
-                ["f1", "accuracy", "window", "model"],
+                ["balanced_accuracy", "accuracy", "window", "model"],
                 ascending=[False, False, True, True],
             )
             choice = ranking.iloc[0]

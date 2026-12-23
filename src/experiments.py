@@ -218,6 +218,8 @@ def run_part_a(config, features_path, output_dir):
                 "cv_std_f1": best["std_test_f1"],
                 "cv_mean_accuracy": best["mean_test_accuracy"],
                 "cv_std_accuracy": best["std_test_accuracy"],
+                "cv_mean_balanced_accuracy": best["mean_test_balanced_accuracy"],
+                "cv_std_balanced_accuracy": best["std_test_balanced_accuracy"],
                 "n_candidates": len(bundle["cv_results"]),
                 "best_params": json.dumps(
                     bundle["best_params"],
@@ -256,7 +258,7 @@ def run_part_a(config, features_path, output_dir):
             cv_summary["horizon_days"].eq(horizon)
         ].sort_values(
             [
-                "cv_mean_f1",
+                "cv_mean_balanced_accuracy",
                 "cv_mean_accuracy",
                 "model_order",
             ],
@@ -397,6 +399,8 @@ def run_part_a(config, features_path, output_dir):
             "cv_std_f1",
             "cv_mean_accuracy",
             "cv_std_accuracy",
+            "cv_mean_balanced_accuracy",
+            "cv_std_balanced_accuracy",
         ]],
         on=["horizon_days", "model"],
         how="left",
@@ -477,6 +481,7 @@ def run_part_a(config, features_path, output_dir):
             "model",
             "selected_by_cv",
             "accuracy",
+            "balanced_accuracy",
             "f1",
             "roc_auc",
         ]].to_string(
