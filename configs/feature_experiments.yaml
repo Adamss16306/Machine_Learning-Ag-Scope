@@ -1,0 +1,66 @@
+
+project:
+  name: Ag-Scope Feature Experiments
+  random_state: 42
+
+data:
+  path: data/raw/XAGUSD_H4.csv
+  timeframe: H4
+  timestamp_unit: ms
+
+targets:
+  horizons: [1, 7, 30]
+
+features:
+  warmup_bars: 133
+  return_periods: [1, 2, 3, 6, 12, 18, 31, 62, 93, 124, 133]
+
+splitting:
+  start_date: "2015-01-01"
+  first_test_date: "2016-01-01"
+  window_types:
+    - rolling
+  rolling_months: 12
+  test_months: 1
+  step_months: 1
+  purge_overlapping_labels: true
+
+experiments:
+  screening:
+    start_date: "2016-01-01"
+    end_date: "2021-01-01"
+
+  validation:
+    start_date: "2021-01-01"
+    end_date: "2024-01-01"
+
+  further_evaluation:
+    start_date: "2024-01-01"
+    end_date: "2026-12-01"
+
+baselines:
+  - always_up
+
+models:
+  - naive_bayes
+  - decision_tree
+  - random_forest
+  - xgboost
+  - svm
+
+training:
+  hyperparameter_tuning: false
+  n_jobs: 2
+
+evaluation:
+  primary_metric: balanced_accuracy
+  metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - balanced_accuracy
+    - roc_auc
+
+results:
+  path: results/summary/feature_experiments

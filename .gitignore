@@ -40,3 +40,9 @@ results/summary/dashboard/
 
 results/summary/part_b/checkpoints/
 results/summary/part_b/walk_forward_predictions.csv
+
+# Feature experiment raw predictions
+results/summary/feature_experiments/E*/**/*_predictions.csv
+
+# Feature experiment pilot outputs
+results/summary/feature_experiments/pilot/
