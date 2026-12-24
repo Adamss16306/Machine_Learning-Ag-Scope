@@ -1,3 +1,5 @@
+import argparse
+import numpy as np
 from pathlib import Path
 
 import pandas as pd
@@ -8,17 +10,19 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "configs/feature_experiments.yaml"
 
 
-def validate_simple_return_results():
+def validate_feature_results(experiment_id):
     with open(CONFIG_PATH) as file:
         config = yaml.safe_load(file)
 
-    periods = config["features"]["return_periods"]
+    experiment = config["feature_experiments"][experiment_id]
+    feature_name = experiment["feature"]
+    periods = experiment["periods"]
     horizons = config["targets"]["horizons"]
     models = config["models"]
     windows = config["splitting"]["window_types"]
 
     results_dir = ROOT / config["results"]["path"]
-    output_dir = results_dir / "E01_simple_return"
+    output_dir = results_dir / f"{experiment_id}_{feature_name}"
 
     baseline = pd.read_csv(
         results_dir / "baseline_predictions.csv"
@@ -32,10 +36,10 @@ def validate_simple_return_results():
     total_predictions = 0
     total_summaries = 0
 
-    print("\n===== E01: RESULTS VALIDATION =====\n")
+    print(f"\n===== {experiment_id}: RESULTS VALIDATION =====\n")
 
     for period in periods:
-        feature = f"simple_return_{period}"
+        feature = f"{feature_name}_{period}"
 
         metrics = pd.read_csv(
             output_dir / f"{feature}_metrics.csv"
@@ -50,10 +54,8 @@ def validate_simple_return_results():
         )
 
         expected_metrics = (
-            len(horizons)
+            len(baseline[["horizon_days", "window_type", "block_id"]].drop_duplicates())
             * len(models)
-            * len(windows)
-            * 60
         )
 
         expected_predictions = len(baseline) * len(models)
@@ -96,7 +98,7 @@ def validate_simple_return_results():
 
         assert predictions["y_true"].isin([0, 1]).all()
         assert predictions["y_pred"].isin([0, 1]).all()
-        assert predictions["score"].notna().all()
+        assert np.isfinite(predictions["score"]).all()
 
         alignment_columns = [
             "horizon_days",
@@ -143,20 +145,22 @@ def validate_simple_return_results():
     print("Total summaries:", total_summaries)
 
 
-def analyze_simple_return_results():
+def analyze_feature_results(experiment_id):
     with open(CONFIG_PATH) as file:
         config = yaml.safe_load(file)
 
-    periods = config["features"]["return_periods"]
+    experiment = config["feature_experiments"][experiment_id]
+    feature_name = experiment["feature"]
+    periods = experiment["periods"]
     windows = config["splitting"]["window_types"]
 
     results_dir = ROOT / config["results"]["path"]
-    output_dir = results_dir / "E01_simple_return"
+    output_dir = results_dir / f"{experiment_id}_{feature_name}"
 
     summaries = []
 
     for period in periods:
-        feature = f"simple_return_{period}"
+        feature = f"{feature_name}_{period}"
 
         summary = pd.read_csv(
             output_dir / f"{feature}_summary.csv"
@@ -358,14 +362,16 @@ def analyze_simple_return_results():
     print("Saved analysis files:", len(tables))
     print("Results saved to:", analysis_dir)
 
-def analyze_simple_return_stability():
+def analyze_feature_stability(experiment_id):
     with open(CONFIG_PATH) as file:
         config = yaml.safe_load(file)
 
-    periods = config["features"]["return_periods"]
+    experiment = config["feature_experiments"][experiment_id]
+    feature_name = experiment["feature"]
+    periods = experiment["periods"]
 
     results_dir = ROOT / config["results"]["path"]
-    output_dir = results_dir / "E01_simple_return"
+    output_dir = results_dir / f"{experiment_id}_{feature_name}"
     analysis_dir = output_dir / "analysis"
 
     analysis_dir.mkdir(parents=True, exist_ok=True)
@@ -375,7 +381,7 @@ def analyze_simple_return_stability():
     print("\n===== YEARLY STABILITY ANALYSIS =====")
 
     for period in periods:
-        feature = f"simple_return_{period}"
+        feature = f"{feature_name}_{period}"
 
         predictions = pd.read_csv(
             output_dir / f"{feature}_predictions.csv",
@@ -555,13 +561,14 @@ def analyze_simple_return_stability():
 
     print("\n===== MOST CONSISTENT COMBINATIONS =====")
 
+    expected_years = yearly["year"].nunique()
     consistent = stability[
-        (stability["valid_years"] == 5)
-        & (stability["years_above_baseline"] == 5)
+        (stability["valid_years"] == expected_years)
+        & (stability["years_above_baseline"] == expected_years)
     ]
 
     if consistent.empty:
-        print("No combination exceeded baseline in all 5 years.")
+        print(f"No combination exceeded baseline in all {expected_years} years.")
     else:
         print(
             consistent[columns]
@@ -575,5 +582,13 @@ def analyze_simple_return_stability():
     print("Saved analysis files: 3")
 
 if __name__ == "__main__":
+    with CONFIG_PATH.open("r", encoding="utf-8") as file:
+        config = yaml.safe_load(file)
 
-     analyze_simple_return_stability()
+    parser = argparse.ArgumentParser(description="Analyze one feature experiment.")
+    parser.add_argument("--experiment", required=True, choices=config["feature_experiments"])
+    args = parser.parse_args()
+
+    validate_feature_results(args.experiment)
+    analyze_feature_results(args.experiment)
+    analyze_feature_stability(args.experiment)

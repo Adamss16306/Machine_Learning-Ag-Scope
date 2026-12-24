@@ -1,6 +1,6 @@
-
 """Run isolated feature engineering experiments."""
 
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +11,7 @@ from time import perf_counter
 
 from src.models import make_pipeline
 from src.preprocessing import make_preprocessor
-from src.feature_experiments.features import build_simple_return
+from src.feature_experiments.features import build_feature
 
 from src.preprocessing import clean_data, validate_data
 from src.target_engineering import add_targets
@@ -43,7 +43,13 @@ def load_config():
 
 
 
-def prepare_data(config, return_period=None):
+def prepare_data(
+    config,
+    return_period=None,
+    *,
+    feature_name="simple_return",
+    warmup_bars=None,
+):
     """Prepare candles with historical warm-up and targets."""
 
     data_path = ROOT / config["data"]["path"]
@@ -66,7 +72,11 @@ def prepare_data(config, return_period=None):
         utc=True,
     )
 
-    warmup = config["features"]["warmup_bars"]
+    warmup = (
+        config["features"]["warmup_bars"]
+        if warmup_bars is None
+        else warmup_bars
+    )
 
     # Restrict data to the screening period and its history.
     df = df.loc[
@@ -105,8 +115,9 @@ def prepare_data(config, return_period=None):
     )
 
     if return_period is not None:
-        df = build_simple_return(
+        df = build_feature(
             df,
+            feature_name=feature_name,
             period=return_period,
         )
 
@@ -115,7 +126,7 @@ def prepare_data(config, return_period=None):
     ].reset_index(drop=True)
 
     if return_period is not None:
-        feature = f"simple_return_{return_period}"
+        feature = f"{feature_name}_{return_period}"
 
         if not np.isfinite(df[feature]).all():
             raise ValueError(
@@ -507,14 +518,16 @@ def run_simple_return_pilot():
     print("Results saved to:", output_dir)
 
 
-def run_simple_return_experiments():
-    """Evaluate all simple return periods."""
+def run_feature_experiment(experiment_id):
+    """Evaluate all configured periods for one feature."""
 
     config = load_config()
     settings = config["splitting"]
     screening = config["experiments"]["screening"]
 
-    periods = config["features"]["return_periods"]
+    experiment = config["feature_experiments"][experiment_id]
+    feature_name = experiment["feature"]
+    periods = experiment["periods"]
     horizons = config["targets"]["horizons"]
     models = config["models"]
     window_types = settings["window_types"]
@@ -538,7 +551,10 @@ def run_simple_return_experiments():
 
     results_dir = ROOT / config["results"]["path"]
 
-    output_dir = results_dir / "E01_simple_return"
+    output_dir = results_dir / f"{experiment_id}_{feature_name}"
+
+    if output_dir.exists() and any(output_dir.glob("*_summary.csv")):
+        raise FileExistsError(f"Results already exist: {output_dir}")
 
     output_dir.mkdir(
         parents=True,
@@ -561,7 +577,7 @@ def run_simple_return_experiments():
     completed = 0
     start_time = perf_counter()
 
-    print("\n===== E01: FULL SIMPLE RETURN =====")
+    print(f"\n===== {experiment_id}: {feature_name} =====")
     print("Periods:", periods)
     print("Windows:", window_types)
     print("Monthly blocks:", len(blocks))
@@ -569,13 +585,15 @@ def run_simple_return_experiments():
 
     for period in periods:
 
-        feature = f"simple_return_{period}"
+        feature = f"{feature_name}_{period}"
 
         print(f"\n===== FEATURE: {feature} =====")
 
         data = prepare_data(
             config,
             return_period=period,
+            feature_name=feature_name,
+            warmup_bars=experiment["warmup_bars"],
         )
 
         metric_rows = []
@@ -676,7 +694,7 @@ def run_simple_return_experiments():
                             score_type=score_type,
                         )
 
-                        predictions["experiment"] = "E01"
+                        predictions["experiment"] = experiment_id
                         predictions["feature"] = feature
                         predictions["period"] = period
                         predictions["block_id"] = block_id
@@ -689,7 +707,7 @@ def run_simple_return_experiments():
                         )
 
                         metric_rows.append({
-                            "experiment": "E01",
+                            "experiment": experiment_id,
                             "feature": feature,
                             "period": period,
                             "model": model_name,
@@ -763,7 +781,7 @@ def run_simple_return_experiments():
         ):
 
             summary_rows.append({
-                "experiment": "E01",
+                "experiment": experiment_id,
                 "feature": feature,
                 "period": period,
                 "model": model,
@@ -798,11 +816,14 @@ def run_simple_return_experiments():
 
     elapsed = perf_counter() - start_time
 
-    print("\n===== E01 COMPLETED =====")
+    print(f"\n===== {experiment_id} COMPLETED =====")
     print("Completed fits:", completed)
     print(f"Total runtime: {elapsed / 60:.2f} minutes")
     print("Results saved to:", output_dir)
 
 
 if __name__ == "__main__":
-    run_simple_return_experiments()
+    parser = argparse.ArgumentParser(description="Run one feature experiment.")
+    parser.add_argument("--experiment", required=True, choices=load_config()["feature_experiments"])
+    args = parser.parse_args()
+    run_feature_experiment(args.experiment)

@@ -15,6 +15,41 @@ features:
   warmup_bars: 133
   return_periods: [1, 2, 3, 6, 12, 18, 31, 62, 93, 124, 133]
 
+feature_experiments:
+  E01:
+    feature: simple_return
+    periods: [1, 2, 3, 6, 12, 18, 31, 62, 93, 124, 133]
+    warmup_bars: 133
+
+  E02:
+    feature: volatility
+    periods: [3, 6, 12, 18, 31, 36, 62, 93, 124, 133]
+    warmup_bars: 133
+
+  E03:
+    feature: rsi
+    periods: [6, 12, 14, 18, 31, 62]
+    warmup_bars: 620
+
+  E04:
+    feature: candle_body
+    periods: [1]
+    warmup_bars: 133
+
+  E05:
+    feature: distance_sma
+    periods: [6, 12, 18, 31, 36, 62, 93, 133]
+    warmup_bars: 133
+
+  E06:
+    feature: volume_relative
+    periods: [6, 12, 18, 31, 36, 62, 133]
+    warmup_bars: 133
+
+  E07:
+    feature: atr
+    periods: [6, 12, 14, 18, 31, 36, 62, 133]
+    warmup_bars: 1330
 splitting:
   start_date: "2015-01-01"
   first_test_date: "2016-01-01"
