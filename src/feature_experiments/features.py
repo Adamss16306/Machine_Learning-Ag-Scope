@@ -39,20 +39,21 @@ def build_simple_return(df, period=1):
 
 
 def build_candle_body(df, period=1):
-    """Calculate the normalized signed candle body."""
+    """Calculate the signed candle body-to-range ratio."""
 
     if period != 1:
         raise ValueError("Candle body only supports period 1.")
 
     result = df.copy()
 
+    body = result["close"] - result["open"]
+    candle_range = result["high"] - result["low"]
+
     result["candle_body_1"] = (
-        (result["close"] - result["open"]) / result["open"]
-    )
+        body / candle_range.replace(0, np.nan)
+    ).fillna(0.0)
 
     return result
-
-
 FEATURE_BUILDERS = {
     "simple_return": build_simple_return,
     "candle_body": build_candle_body,
