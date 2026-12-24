@@ -155,3 +155,243 @@ def test_invalid_return_period(period):
 
     with pytest.raises(ValueError):
         build_simple_return(df, period=period)
+
+
+from src.feature_experiments.features import build_feature
+
+
+def make_price_frame(prices):
+    """Create sample candles for feature tests."""
+
+    return pd.DataFrame({
+        "timestamp": pd.date_range(
+            "2020-01-01",
+            periods=len(prices),
+            freq="4h",
+            tz="UTC",
+        ),
+        "close": prices,
+    })
+
+
+def test_rsi_values():
+
+    df = make_price_frame(
+        [100.0, 102.0, 101.0, 104.0]
+    )
+
+    result = build_feature(df, "rsi", 2)
+
+    expected = [
+        np.nan,
+        np.nan,
+        100 / 1.5,
+        200 / 2.25,
+    ]
+
+    np.testing.assert_allclose(
+        result["rsi_2"],
+        expected,
+        equal_nan=True,
+    )
+
+
+def test_rsi_different_period():
+
+    df = make_price_frame(
+        [100.0, 102.0, 101.0, 104.0]
+    )
+
+    result = build_feature(df, "rsi", 3)
+
+    expected = [
+        np.nan,
+        np.nan,
+        np.nan,
+        100 * 17 / 19,
+    ]
+
+    np.testing.assert_allclose(
+        result["rsi_3"],
+        expected,
+        equal_nan=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "prices, expected",
+    [
+        ([100.0, 101.0, 102.0, 103.0], 100.0),
+        ([103.0, 102.0, 101.0, 100.0], 0.0),
+        ([100.0, 100.0, 100.0, 100.0], 50.0),
+    ],
+)
+def test_rsi_edge_cases(prices, expected):
+
+    df = make_price_frame(prices)
+
+    result = build_feature(df, "rsi", 2)
+
+    assert result["rsi_2"].iloc[-1] == pytest.approx(
+        expected
+    )
+
+
+def test_distance_sma_values():
+
+    df = make_price_frame(
+        [100.0, 110.0, 90.0, 120.0]
+    )
+
+    result = build_feature(df, "distance_sma", 2)
+
+    expected = [
+        np.nan,
+        5 / 105,
+        -10 / 100,
+        15 / 105,
+    ]
+
+    np.testing.assert_allclose(
+        result["distance_sma_2"],
+        expected,
+        equal_nan=True,
+    )
+
+
+def test_distance_sma_different_period():
+
+    df = make_price_frame(
+        [100.0, 110.0, 90.0, 120.0]
+    )
+
+    result = build_feature(df, "distance_sma", 3)
+
+    expected = [
+        np.nan,
+        np.nan,
+        -0.1,
+        0.125,
+    ]
+
+    np.testing.assert_allclose(
+        result["distance_sma_3"],
+        expected,
+        equal_nan=True,
+    )
+
+
+def test_distance_sma_flat_prices():
+
+    df = make_price_frame([100.0] * 5)
+
+    result = build_feature(df, "distance_sma", 3)
+
+    expected = [
+        np.nan,
+        np.nan,
+        0.0,
+        0.0,
+        0.0,
+    ]
+
+    np.testing.assert_allclose(
+        result["distance_sma_3"],
+        expected,
+        equal_nan=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "feature", ["rsi", "distance_sma"]
+)
+@pytest.mark.parametrize(
+    "period", [0, -1, 1.5, True]
+)
+def test_invalid_feature_period(feature, period):
+
+    df = make_price_frame([100.0, 110.0])
+
+    with pytest.raises(ValueError):
+        build_feature(df, feature, period)
+
+
+@pytest.mark.parametrize(
+    "feature", ["rsi", "distance_sma"]
+)
+@pytest.mark.parametrize(
+    "price", [0.0, -1.0, np.nan, np.inf]
+)
+def test_invalid_feature_price(feature, price):
+
+    df = make_price_frame(
+        [100.0, price, 110.0]
+    )
+
+    with pytest.raises(ValueError):
+        build_feature(df, feature, 2)
+
+
+@pytest.mark.parametrize(
+    "feature", ["rsi", "distance_sma"]
+)
+def test_feature_preserves_input(feature):
+
+    df = make_price_frame(
+        [100.0, 102.0, 101.0, 104.0]
+    )
+
+    original = df.copy(deep=True)
+
+    result = build_feature(df, feature, 2)
+
+    pd.testing.assert_frame_equal(df, original)
+
+    pd.testing.assert_frame_equal(
+        result[df.columns],
+        original,
+    )
+
+    assert f"{feature}_2" in result.columns
+    assert len(result) == len(df)
+
+
+@pytest.mark.parametrize(
+    "feature", ["rsi", "distance_sma"]
+)
+def test_feature_no_future_leakage(feature):
+
+    df = make_price_frame(
+        [100.0, 102.0, 101.0, 104.0, 105.0]
+    )
+
+    original = build_feature(df, feature, 2)
+
+    changed = df.copy()
+    changed.loc[4, "close"] = 1000.0
+
+    modified = build_feature(changed, feature, 2)
+
+    column = f"{feature}_2"
+
+    # Changing a future candle must not affect earlier values.
+    np.testing.assert_allclose(
+        original[column].iloc[:4],
+        modified[column].iloc[:4],
+        equal_nan=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "feature", ["rsi", "distance_sma"]
+)
+def test_feature_invalid_timestamps(feature):
+
+    df = make_price_frame(
+        [100.0, 102.0, 101.0]
+    )
+
+    df.loc[1, "timestamp"] = df.loc[0, "timestamp"]
+
+    with pytest.raises(ValueError):
+        build_feature(df, feature, 2)
