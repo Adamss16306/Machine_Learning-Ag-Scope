@@ -14,29 +14,44 @@ from src.feature_engineering import FEATURES
 
 
 def _validate_artifact(artifact):
-    """Check the export format and fitted predictor schema."""
+    """Validate legacy and selected-feature model artifacts."""
     if (
         not isinstance(artifact, dict)
-        or artifact.get("schema_version") != 1
+        or artifact.get("schema_version") not in (1, 2)
     ):
         raise ValueError("Unsupported exported model format.")
 
-    if list(artifact.get("features", [])) != list(FEATURES):
-        raise ValueError(
-            "Exported features do not match the project schema."
+    features = artifact.get("features")
+
+    if (
+        not isinstance(features, list)
+        or not features
+        or any(
+            not isinstance(name, str) or not name.strip()
+            for name in features
         )
+        or len(features) != len(set(features))
+    ):
+        raise ValueError("Invalid exported feature schema.")
+
+    if artifact["schema_version"] == 1:
+        if features != list(FEATURES):
+            raise ValueError(
+                "Exported features do not match the project schema."
+            )
 
     pipeline = artifact["pipeline"]
     check_is_fitted(pipeline)
 
     if not np.array_equal(pipeline.classes_, [0, 1]):
-        raise ValueError("The fitted model must use classes 0 and 1.")
+        raise ValueError(
+            "The fitted model must use classes 0 and 1."
+        )
 
-    if list(pipeline.feature_names_in_) != list(FEATURES):
+    if list(pipeline.feature_names_in_) != features:
         raise ValueError(
             "The fitted pipeline has a different input schema."
         )
-
 
 def load_model(path):
     """Load an exported bundle without fitting its pipeline."""
@@ -46,7 +61,7 @@ def load_model(path):
 
 
 def predict_model(artifact, data):
-    """Predict from prepared feature rows, keeping the input index."""
+    """Predict using the feature schema stored in the artifact."""
     _validate_artifact(artifact)
 
     if (
@@ -58,15 +73,16 @@ def predict_model(artifact, data):
             "Expected a nonempty DataFrame with unique columns."
         )
 
-    missing = set(FEATURES) - set(data.columns)
+    features = artifact["features"]
+    missing = set(features) - set(data.columns)
 
     if missing:
         raise ValueError(
             f"Missing input features: {sorted(missing)}"
         )
 
-    # Ignore raw columns and labels when selecting model inputs.
-    X = data.loc[:, FEATURES]
+    # Preserve the feature order used during training.
+    X = data.loc[:, features]
     pipeline = artifact["pipeline"]
     predicted = pipeline.predict(X)
 
@@ -90,8 +106,6 @@ def predict_model(artifact, data):
         "score": scores,
         "score_type": score_type,
     }, index=data.index)
-
-
 def export_pipeline(
     checkpoint,
     path,
@@ -106,15 +120,13 @@ def export_pipeline(
                 f"Export metadata does not match checkpoint: {key}"
             )
 
-    if list(checkpoint["features"]) != list(FEATURES):
-        raise ValueError(
-            "Checkpoint features do not match the project schema."
-        )
+    features = list(checkpoint["features"])
+    schema_version = checkpoint.get("schema_version", 1)
 
     artifact = {
-        "schema_version": 1,
+        "schema_version": schema_version,
         "pipeline": checkpoint["pipeline"],
-        "features": list(FEATURES),
+        "features": features,
         "metadata": dict(metadata),
         "feature_importance": importance,
     }
