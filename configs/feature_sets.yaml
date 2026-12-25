@@ -121,3 +121,14 @@ feature_sets:
       - simple_return_93
       - simple_return_12
       - simple_return_133
+
+
+  compact_plus_return133:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+      - simple_return_133

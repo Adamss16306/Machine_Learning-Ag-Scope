@@ -50,3 +50,11 @@ results/summary/feature_experiments/pilot/
 
 # Combined feature experiment predictions
 results/summary/feature_experiments/feature_sets/**/predictions.csv
+
+
+
+
+# Local validation exchange and raw predictions (keep aggregate reports trackable)
+results/summary/feature_experiments/validation/**/predictions.csv
+results/summary/feature_experiments/validation/**/baseline_predictions.csv
+results/summary/feature_experiments/validation/**/*.zip
