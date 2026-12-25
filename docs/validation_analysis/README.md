@@ -1,99 +1,74 @@
 # Validation analysis for Ag-Scope
 
-**Status — analysis code and synthetic tests only.** No validation scores, trained models or final selections are included. The runner interface is provisional. This branch adds an analysis package without changing the shared runner, model settings or feature definitions.
+## Run the paired analysis
 
-## What the analysis compares
+From the repository root in the project Python environment, run the following command after unpacking both local prediction bundles and checking out their corresponding manifests and baseline files.
 
-We compare the original Compact (`compact`), forward winner (`compact_plus_return133`) and backward winner (`backward_without_volume_relative_31`). The default plan expects rolling and expanding results for Naive Bayes, Decision Tree, Random Forest, SVM and XGBoost at 1, 7 and 30 calendar days. The three sets are fixed before validation. Screening scores never enter the ranking.
-
-The analysis accepts decisions from January 2021 through December 2023 UTC. Every target must be at least the requested number of calendar days after its decision and strictly before 1 January 2024. This allows the first available close after a weekend. The split calendar should supply the exact target timestamp. Each test block is one calendar month, identified by decision time.
-
-## Proposed handoff to the runner team
-
-Agree on paths and column names before connecting the runner. These are internal fields, independent of filenames. Use one row per prediction, with a separate table for baseline signals shared across feature sets. Supply raw scores locally because pooled ROC AUC cannot be reconstructed from monthly AUC or confusion counts.
-
-| Internal fields | Model predictions | Baselines | Independent split calendar |
-|---|---|---|---|
-| `decision_time`, `target_time`, `horizon_days`, `y_true` | Required | Required | Required |
-| `window_type` | rolling or expanding | rolling or expanding | Omit |
-| `feature_set`, `model` | Required | Omit | Omit |
-| `baseline` | Omit | Signal name | Omit |
-| `y_pred`, `score` | Binary label and finite UP score | Binary label and finite signal score | Omit |
-| `test_start`, `test_end` | Optional pair | Optional pair | Optional pair |
-| `block_id` | Optional | Optional | Optional |
-| `score_type` | Optional | Optional | Omit |
-
-Use UTC timestamps (naive values are interpreted as UTC), integer horizons and labels 0/1 with UP as 1. The score can be a probability or a signed decision function where larger values favor UP. If supplied, score type must stay constant within each pooled series. Optional monthly bounds use inclusive start and exclusive end. Block numbers may start at 0 or 1, consistently per table.
-
-The default baseline is `always_up`, following screening. For multiple signals, use the agreed names, for example `Plan(baselines=("always_up", "train_majority"))`. Each signal needs a separate series per window and horizon. If identical baselines are repeated for each feature set in the runner output, verify equality in the adapter before retaining one copy.
-
-### Example with caller-provided paths
-
-```python
-import pandas as pd
-from src.validation_analysis import Plan, analyze, read_csv
-
-
-def build_reports(model_files, baseline_files, calendar_file, output_dir):
-    # Each file descriptor is (path, source_to_internal_column_map, constant_metadata).
-    def combine(files):
-        return pd.concat(
-            [read_csv(path, columns=mapping, constants=meta)
-             for path, mapping, meta in files],
-            ignore_index=True,
-        )
-
-    tables = analyze(
-        combine(model_files),
-        combine(baseline_files),
-        expected_rows=read_csv(calendar_file),
-        plan=Plan(),
-        top_k=2,
-    )
-    output_dir.mkdir(parents=True, exist_ok=False)
-    for name, table in tables.items():
-        table.to_csv(output_dir / f"{name}.csv", index=False)
-    return tables
+```powershell
+python -m src.validation_analysis
 ```
 
-For example, a source column named `margin` can be mapped with `{"margin": "score"}`. A per-run file may supply `{"window_type": "expanding"}` as constant metadata. Conflicting values raise an error. Existing DataFrames can go directly to `analyze`. Keep raw prediction files outside tracked paths. The returned tables contain only aggregates.
+The default input directory is `results/summary/feature_experiments/validation/`. The command writes all 13 CSV tables to a new `analysis/` directory underneath it. It leaves the input files unchanged. Missing files, invalid metadata, mismatched observations or an existing output directory stop the run. No training, tuning or automatic selection takes place.
 
-### Integrity checks before comparison
+For a separate local exchange folder, use `--root PATH` pointing to the parent of both windows. Optional arguments are `--candles PATH` for the independent H4 source, `--output PATH` for a new destination and `--top-k N` for candidate ranks per pair. Run `python -m src.validation_analysis --help` for details. A failed export leaves no partial set of reports.
 
-- The expected grid comes from the plan, independently of the submitted runs. Both windows and every planned signal, feature set, model and horizon must be present. Duplicate decision times in a series are rejected.
-- Every series must match the same reference rows for its horizon, including decisions, target times and true labels. Ordering in files can differ. Sample sizes are derived from these rows.
-- Prefer an independent `expected_rows` calendar from the splitter, with one record per eligible decision and horizon. If omitted, the first rolling baseline provides the reference. This fallback detects unequal rows and missing months but cannot detect an observation omitted everywhere within an otherwise populated month.
-- All 36 months are required by default for each horizon. If the split calendar confirms that no December 2023 decision at a horizon has an eligible target, agree on the empty block explicitly, for example `Plan(empty_blocks=((30, "2023-12"),))`. This is an exception for a verified empty final month only. The coverage report then shows zero rows for that block. Never extend the target cutoff, fabricate observations or count an empty evaluation as a successful fit.
-- The planned grid has 36 × 5 × 3 = 540 fits per set and window, or 1,620 per window across sets. The runner must report actual fits and skipped blocks separately. Prediction counts cannot establish how a model was trained.
+### Expected local layout
 
-Before running, verify the runner manifest and split tests cover fixed feature order, seed 42, no tuning, 12-month rolling versus expanding history, train-only preprocessing and strict purging (`train_target_time < test_start`). These properties cannot be certified from test predictions alone.
-
-### Calendar check for the current H4 file
-
-At revision `b168e0a`, the first December 2023 decision was 1 December at 00:00 UTC. The last eligible close was 30 December at 00:00 UTC. Even the earliest December decision requires a close on or after 31 December for the 30-day horizon. The current splitter raises an error on an empty test window.
-
-| Horizon | Scheduled months | Months with eligible targets |
-|---|---:|---:|
-| 1 day | 36 | 36 |
-| 7 days | 36 | 36 |
-| 30 days | 36 | 35 |
-
-**Proposed handling, pending team agreement.** Keep all 36 months on both schedules and mark the final 30-day block as `skipped_no_eligible_targets`. If the runner skips training for this block, there are 535 evaluable fits per feature set and 1,605 per window. These are calendar projections, not completed training counts. Confirm the skip in both manifests before passing `Plan(empty_blocks=((30, "2023-12"),))`. The default plan still requires all months.
-
-The following check uses only H4 timestamps. It follows the project's convention of adding four hours to candle opens and finding the first close at or after the requested horizon. It does not read prices or compute labels.
-
-```python
-import pandas as pd
-
-opens = pd.read_csv("data/raw/XAGUSD_H4.csv", usecols=["timestamp"])
-close = pd.to_datetime(opens.timestamp, unit="ms", utc=True) + pd.Timedelta(hours=4)
-times = pd.DatetimeIndex(close[close.between("2021-01-01", "2024-01-01", inclusive="left")])
-assert times.is_monotonic_increasing and times.is_unique
-for days in (1, 7, 30):
-    eligible = times.searchsorted(times + pd.Timedelta(days=days)) < len(times)
-    months = times[eligible].strftime("%Y-%m").unique()
-    print(days, len(months), sorted(set(times.strftime("%Y-%m")) - set(months)))
+```text
+results/summary/feature_experiments/validation/
+    rolling/
+        baseline_predictions.csv
+        baseline_metrics.csv
+        baseline_summary.csv
+        feature_sets/
+            compact/
+                predictions.csv
+                manifest.json
+            compact_plus_return133/
+                predictions.csv
+                manifest.json
+            backward_without_volume_relative_31/
+                predictions.csv
+                manifest.json
+    expanding/
+        (same layout)
 ```
+
+Keep prediction files and exchange archives local. Git ignores the raw prediction CSVs and ZIPs under this validation directory. Each file uses the runner's original headers. The adapter maps `model` to `baseline` in memory for all three baseline files only. All model predictions retain `model`. Raw scores from both windows are necessary to calculate pooled ROC AUC.
+
+Prediction rows contain `decision_time`, `target_time`, `horizon_days`, `y_true`, `y_pred`, `score`, `score_type`, `model`, `window_type`, `block_id`, `test_start` and `test_end`. Model files also contain `feature_set`. Use UTC timestamps, integer calendar horizons, binary labels with UP as 1 and finite scores oriented toward UP. Test months use inclusive starts and exclusive ends. Scores within a pooled series must have the same type.
+
+The adapter verifies monthly baseline metrics and pooled baseline summaries against raw predictions using the project evaluator. Counts, confusion cells and all six metrics must agree, including undefined single-class values. It also checks monthly boundaries and, when present, the training start and prediction UP rate. `always_up` is the matching baseline from screening.
+
+## Independent calendar and skipped blocks
+
+The CLI builds the split calendar directly from `data/raw/XAGUSD_H4.csv`, independently of all runner output. It converts candle opens in milliseconds to UTC and adds four hours. Only decisions in [2021-01-01, 2024-01-01) reach target construction. The project target function finds the first eligible close at or after 1, 7 or 30 calendar days. Unknown targets are omitted separately per horizon. The CLI always passes this calendar to the analysis. The low-level DataFrame interface's baseline fallback is unsuitable for accepting runner results.
+
+Each model and baseline series must match every eligible decision, target timestamp and label for its horizon. Reordering rows is allowed. Duplicate decisions, cross-window metadata, out-of-period targets and common omissions across all submitted files invalidate the comparison. Counts are derived from the calendar.
+
+The current H4 calendar has no eligible 30-day target for December 2023. Its first December decision is 1 December at 00:00 UTC and its last close is 30 December at 00:00 UTC. The earliest requested target would be 31 December. The analysis permits this one exception only when the independent calendar and **all six** manifests agree. If the calendar is complete, every skip list must be empty. Other missing months fail validation.
+
+The schedule contains 36 months × 3 horizons × 5 models per feature set. With one confirmed empty horizon-month and no training for that block, this implies 535 fits per set and 1,605 per window. These are calendar projections. The adapter checks actual reported fits and row counts before computing any ranking.
+
+## Manifest contract for the shared runner
+
+The runner's final validation manifest has not yet been published. The adapter uses the existing feature-set manifest with the following proposed validation fields. Keep the mapping in `src/validation_analysis/adapter.py` synchronized with the runner when it lands.
+
+| Location | Required meaning |
+|---|---|
+| `feature_set`, `features`, `feature_count` | Directory name, exact ordered screening features and their count |
+| `completed_fits`, `prediction_count` | Actual fits and number of model rows in this feature set and window |
+| `window_type` | `rolling` or `expanding`. A singleton `config.splitting.window_types` can also identify the run |
+| `skipped_blocks` | List of unique horizon-month objects, empty when nothing was skipped. Each entry has `horizon_days` and `month` (YYYY-MM) or a UTC `test_start`. Optional `block_id` is one-based |
+| `config.project`, `config.data` | Seed 42, H4 data and millisecond timestamps |
+| `config.experiments.validation` | `start_date` of 2021-01-01 and exclusive `end_date` of 2024-01-01 |
+| `config.splitting` | History starts 2015-01-01, monthly test and step, 12-month rolling length where applicable and `purge_overlapping_labels=true` |
+| `config.training` | `hyperparameter_tuning=false` and `train_only_preprocessing=true`. The latter flag may also be recorded at the manifest root |
+| `config.models`, `config.targets.horizons`, `config.baselines`, `config.evaluation.primary_metric` | Five agreed models, horizons 1/7/30, Always UP and balanced accuracy |
+
+For the confirmed exception the proposed skip list is `[{"horizon_days": 30, "month": "2023-12"}]`. One entry covers all models for that feature set and window. The manifest records the training declarations. Only the runner's implementation and split tests can demonstrate train-only fitting and strict purging (`train_target_time < test_start`).
+
+**Verification status.** Adapter tests use a synthetic runner tree. The independent calendar has also been checked against the project H4 timestamps. No real validation performance or model choice is reported here.
 
 ## Metric and ranking decisions
 
@@ -123,7 +98,7 @@ The code calls the screening function `src.evaluation.evaluate_predictions` on c
 Run from the repository root using the project Python environment.
 
 ```powershell
-python -m pytest tests/test_validation_analysis.py tests/test_validation_inputs.py -q
+python -m pytest tests/test_validation_adapter.py tests/test_validation_analysis.py tests/test_validation_inputs.py -q
 python -m pytest tests -q
 ```
 
