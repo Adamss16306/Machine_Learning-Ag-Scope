@@ -111,3 +111,25 @@ def test_baseline_alignment():
 
     with pytest.raises(AssertionError):
         check_baseline_alignment(reference, test)
+
+@pytest.mark.parametrize(
+    "set_name, added_feature",
+    [
+        ("compact_plus_sma12", "distance_sma_12"),
+        ("compact_plus_return12", "simple_return_12"),
+        ("compact_plus_return133", "simple_return_133"),
+    ],
+)
+def test_forward_selection_feature_sets(
+    set_name, added_feature
+):
+
+    sets = load_feature_sets()
+
+    compact = sets["compact"]["features"]
+    selected = sets[set_name]["features"]
+
+    # Each experiment must add exactly one feature.
+    assert len(selected) == len(compact) + 1
+    assert set(compact).issubset(selected)
+    assert set(selected) - set(compact) == {added_feature}
