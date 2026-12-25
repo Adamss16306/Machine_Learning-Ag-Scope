@@ -7,6 +7,10 @@ import numpy as np
 import pandas as pd
 import yaml
 
+import json
+
+from src.feature_experiments.schedule import build_schedule
+
 from time import perf_counter
 
 from src.models import make_pipeline
@@ -67,8 +71,10 @@ def prepare_data(
         utc=True,
     )
 
+    phase = config.get("active_phase", "screening")
+
     cutoff = pd.to_datetime(
-        config["experiments"]["screening"]["end_date"],
+        config["experiments"][phase]["end_date"],
         utc=True,
     )
 
@@ -78,7 +84,7 @@ def prepare_data(
         else warmup_bars
     )
 
-    # Restrict data to the screening period and its history.
+    # Keep historical data up to the active phase cutoff.
     df = df.loc[
         df["timestamp"] + pd.Timedelta(hours=4) < cutoff
     ].copy()
@@ -157,14 +163,16 @@ def always_up_predictions(test, horizon):
     )
 
 
-def run_baseline():
+def run_baseline(config=None):
     """Evaluate E00 using purged walk-forward splits."""
 
-    config = load_config()
+    if config is None:
+        config = load_config()
     data = prepare_data(config)
 
     settings = config["splitting"]
-    screening = config["experiments"]["screening"]
+    phase = config.get("active_phase", "screening")
+    screening = config["experiments"][phase]
 
     end_date = pd.to_datetime(
         screening["end_date"],
@@ -193,10 +201,13 @@ def run_baseline():
     horizons = config["targets"]["horizons"]
     window_types = settings["window_types"]
 
+    schedule, skipped, calendar = build_schedule(
+        config, data, blocks
+    )
+
     total = (
-        len(horizons)
-        * len(blocks)
-        * len(window_types)
+            sum(len(items) for items in schedule.values())
+            * len(window_types)
     )
 
     completed = 0
@@ -210,9 +221,7 @@ def run_baseline():
 
         frame = horizon_frame(data, horizon)
 
-        for block_id, (test_start, test_end) in enumerate(
-            blocks, start=1
-        ):
+        for block_id, test_start, test_end in schedule[horizon]:
 
             for window_type in window_types:
 
@@ -308,6 +317,38 @@ def run_baseline():
         output_dir / "baseline_summary.csv",
         index=False,
     )
+
+    if config.get("active_phase") == "validation":
+
+        calendar.to_csv(
+            output_dir / "split_calendar.csv",
+            index=False,
+        )
+
+        manifest = {
+            "phase": "validation",
+            "window_types": window_types,
+            "scheduled_evaluations": (
+                len(horizons)
+                * len(blocks)
+                * len(window_types)
+            ),
+            "completed_evaluations": completed,
+            "skipped_blocks": skipped,
+            "calendar_rows": len(calendar),
+            "prediction_count": len(predictions_df),
+            "config": config,
+        }
+
+        with (output_dir / "baseline_manifest.json").open(
+            "w", encoding="utf-8"
+        ) as file:
+            json.dump(
+                manifest,
+                file,
+                indent=2,
+                default=str,
+            )
 
     print("\n===== BASELINE SUMMARY =====")
 

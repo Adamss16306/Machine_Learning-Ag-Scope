@@ -10,6 +10,7 @@ import yaml
 
 from src.models import make_pipeline
 from src.preprocessing import make_preprocessor
+from src.feature_experiments.schedule import build_schedule
 
 from src.feature_experiments.runner import (
     ROOT,
@@ -186,15 +187,17 @@ def summarize_predictions(predictions, baseline, yearly=False):
     return pd.DataFrame(rows)
 
 
-def run_feature_set(set_name):
+def run_feature_set(set_name, config=None):
     """Train and evaluate one configured feature combination."""
 
-    config = load_config()
+    if config is None:
+        config = load_config()
     feature_sets = load_feature_sets()
     features = feature_sets[set_name]["features"]
 
     settings = config["splitting"]
-    screening = config["experiments"]["screening"]
+    phase = config.get("active_phase", "screening")
+    screening = config["experiments"][phase]
 
     horizons = config["targets"]["horizons"]
     models = config["models"]
@@ -243,12 +246,34 @@ def run_feature_set(set_name):
         baseline["window_type"].isin(window_types)
     ].copy()
 
-    total = (
-        len(horizons)
-        * len(models)
-        * len(blocks)
-        * len(window_types)
+    data = prepare_feature_set(config, features)
+
+    schedule, skipped, calendar = build_schedule(
+        config, data, blocks
     )
+
+    scheduled_fits = (
+            len(horizons)
+            * len(models)
+            * len(blocks)
+            * len(window_types)
+    )
+
+    total = (
+            sum(len(items) for items in schedule.values())
+            * len(models)
+            * len(window_types)
+    )
+
+    # Verify baseline coverage before training.
+    expected_baseline_rows = (
+            len(calendar) * len(window_types)
+    )
+
+    if len(baseline) != expected_baseline_rows:
+        raise RuntimeError(
+            "Baseline does not match the evaluation calendar."
+        )
 
     completed = 0
     start_time = perf_counter()
@@ -259,7 +284,6 @@ def run_feature_set(set_name):
     print("Monthly blocks:", len(blocks))
     print("Planned fits:", total)
 
-    data = prepare_feature_set(config, features)
 
     metric_rows = []
     prediction_tables = []
@@ -268,9 +292,7 @@ def run_feature_set(set_name):
 
         frame = horizon_frame(data, horizon)
 
-        for block_id, (test_start, test_end) in enumerate(
-            blocks, start=1
-        ):
+        for block_id, test_start, test_end in schedule[horizon]:
 
             for window_type in window_types:
 
@@ -443,6 +465,13 @@ def run_feature_set(set_name):
         "prediction_count": len(predictions_df),
         "runtime_minutes": elapsed / 60,
         "config": config,
+        "phase": config.get("active_phase", "screening"),
+        "window_types": window_types,
+        "scheduled_fits": scheduled_fits,
+        "skipped_fits": scheduled_fits - completed,
+        "skipped_blocks": skipped,
+        "calendar_rows": len(calendar),
+        "train_only_preprocessing": True,
     }
 
     with (output_dir / "manifest.json").open(
