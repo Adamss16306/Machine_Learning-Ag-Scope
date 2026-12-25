@@ -238,6 +238,11 @@ def run_feature_set(set_name):
         parse_dates=["decision_time", "target_time"],
     )
 
+    # Keep only the window types used in the current experiment.
+    baseline = baseline[
+        baseline["window_type"].isin(window_types)
+    ].copy()
+
     total = (
         len(horizons)
         * len(models)
