@@ -14,7 +14,8 @@ def test_published_walk_forward_results():
     blocks = data.groupby(["model", "horizon_days", "window_type"]).block_id.nunique()
     assert len(blocks) == 48 and blocks.eq(130).all()
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
-    at.sidebar.radio[0].set_value("Part B results").run()
+    at.sidebar.radio[0].set_value("Research and tools").run()
+    at.sidebar.radio[1].set_value("Part B results").run()
     assert not at.exception and not at.error
     at.selectbox[0].set_value(30)
     at.selectbox[1].set_value("decision_tree").run()

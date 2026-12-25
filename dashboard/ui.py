@@ -31,17 +31,31 @@ def setup():
     with st.sidebar:
         with st.container(key="brand"):
             st.title("Ag-Scope", anchor=False)
-        return st.radio("Mode", ["Final Deployment Models", "Further Evaluation",
-                          "Combined Tuning Analysis", "Time-series mode", "Part A results",
-                          "Part B results", "Generic tabular mode"], key="workspace", width="stretch", format_func=lambda value: {
-                              "Final Deployment Models": "Silver price outlook",
-                              "Further Evaluation": "Forecast reliability",
-                              "Combined Tuning Analysis": "Research: model tuning",
-                              "Time-series mode": "Historical tools",
-                              "Part A results": "Research: Part A",
-                              "Part B results": "Research: Part B",
-                              "Generic tabular mode": "Custom classification",
-                          }.get(value, value))
+        page = st.radio(
+            "Explore",
+            ["Final Deployment Models", "Further Evaluation", "Research and tools"],
+            key="workspace", width="stretch",
+            format_func={
+                "Final Deployment Models": "Silver forecast",
+                "Further Evaluation": "How accurate is it?",
+                "Research and tools": "Research & tools",
+            }.get,
+        )
+        if page != "Research and tools":
+            return page
+        return st.radio(
+            "Research & advanced tools",
+            ["Combined Tuning Analysis", "Time-series mode", "Part A results",
+             "Part B results", "Generic tabular mode"],
+            key="research_workspace", width="stretch",
+            format_func={
+                "Combined Tuning Analysis": "Model tuning report",
+                "Time-series mode": "Original silver analysis",
+                "Part A results": "Part A — model comparison",
+                "Part B results": "Part B — training windows",
+                "Generic tabular mode": "Train on your own dataset",
+            }.get,
+        )
 
 
 def heading(tag, title, description):

@@ -6,6 +6,7 @@ import pandas as pd
 
 from dashboard.plain_language import (
     forecast_description, historical_comparison, method_label, horizon_label,
+    automatic_method, overall_accuracy,
 )
 
 
@@ -38,6 +39,21 @@ class PlainLanguageTests(unittest.TestCase):
         self.assertAlmostEqual(result.iloc[1]["difference_pp"], -2)
         self.assertEqual(result.iloc[0]["accuracy"], .59)
 
+    def test_automatic_uses_earlier_validation_only(self):
+        selected = pd.DataFrame([
+            {"horizon_days": 1, "model": "svm", "best_cv_ba": .53, "best_cv_auc": .51},
+            {"horizon_days": 1, "model": "naive_bayes", "best_cv_ba": .51, "best_cv_auc": .54},
+            {"horizon_days": 7, "model": "random_forest", "best_cv_ba": .59, "best_cv_auc": .60},
+        ])
+        self.assertEqual(automatic_method(selected, 1), "svm")
+
+    def test_overall_accuracy_is_prediction_weighted(self):
+        pooled = pd.DataFrame([
+            {"tn": 2, "tp": 3, "n_rows": 10},
+            {"tn": 3, "tp": 6, "n_rows": 20},
+        ])
+        self.assertAlmostEqual(overall_accuracy(pooled), 14 / 30)
+
     def test_friendly_labels_keep_meaning(self):
         self.assertEqual(method_label("random_forest"), "Multiple decision trees")
         self.assertEqual(horizon_label(1), "1 day ahead")
@@ -50,7 +66,7 @@ def test_forecast_view_with_saved_models():
 
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
     assert not app.exception and not app.error
-    assert any(h.value == "Silver price outlook" for h in app.header)
+    assert any(h.value == "Will silver go up or down?" for h in app.header)
     next(b for b in app.button if b.label == "Generate forecast").click().run()
     assert not app.exception and not app.error
     assert any(m.label == "Expected direction" for m in app.metric)
@@ -63,10 +79,10 @@ def test_reliability_view_explains_30_day_result():
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
     app.sidebar.radio[0].set_value("Further Evaluation").run()
     assert not app.exception and not app.error
-    next(s for s in app.selectbox if s.label == "Forecast window").set_value(30).run()
+    next(s for s in app.selectbox if s.label == "Which forecast period?").set_value(30).run()
     assert not app.exception and not app.error
     assert any("did not beat" in warning.value for warning in app.warning)
-    assert any(m.label == "Highest fair success rate" and m.value == "48.1%" for m in app.metric)
+    assert any(m.label == "Best historical result" and m.value == "49.9%" for m in app.metric)
 
 
 if __name__ == "__main__":

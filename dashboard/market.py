@@ -100,8 +100,9 @@ def fetch_market():
     return bars, features, checked
 
 
-def market_panel():
-    st.caption("OANDA Practice · XAG/USD bid · completed 4-hour bars only. Updates may be cached for 60 seconds.")
+def market_panel(simple=False):
+    st.caption("Online prices use completed 4-hour periods and may be delayed." if simple else
+               "OANDA Practice · XAG/USD bid · completed 4-hour bars only. Updates may be cached for 60 seconds.")
     if st.button("Update market data", icon=":material/refresh:", type="primary"):
         try:
             with st.spinner("Checking for completed XAG/USD bars…"):
@@ -120,12 +121,17 @@ def market_panel():
     snapshot = st.session_state.get("market_snapshot")
     if snapshot is None:
         if not error:
-            st.info("Click Update market data to load the latest completed candles.")
+            st.info("Click Update market data to get the latest available prices." if simple else
+                    "Click Update market data to load the latest completed candles.")
         return None
     bars, features, checked = snapshot
     if error:
         st.warning("Update failed. Showing the last successful snapshot in this session.")
-    st.caption(f"Last successful fetch · {checked:%d %b %Y %H:%M UTC}. "
-               "OANDA counts price updates as volume. The models were trained on another feed, "
-               "so the published test scores may not transfer.")
+    if simple:
+        st.caption(f"Prices last checked: {checked:%d %b %Y %H:%M UTC}. "
+                   "The online source differs from the training source, so past accuracy may not apply.")
+    else:
+        st.caption(f"Last successful fetch · {checked:%d %b %Y %H:%M UTC}. "
+                   "OANDA counts price updates as volume. The models were trained on another feed, "
+                   "so the published test scores may not transfer.")
     return bars, features

@@ -19,13 +19,15 @@ def html(app):
 
 def test_generic_uses_current_target_and_positive_class_only():
     app = dashboard()
-    app.sidebar.radio[0].set_value("Time-series mode").run()
+    app.sidebar.radio[0].set_value("Research and tools").run()
+    app.sidebar.radio[1].set_value("Time-series mode").run()
     assert "Class 1 = Up" in html(app)
-    app.sidebar.radio[0].set_value("Generic tabular mode").run()
+    app.sidebar.radio[0].set_value("Research and tools").run()
+    app.sidebar.radio[1].set_value("Generic tabular mode").run()
     assert not app.error and not app.exception
     assert "Class 1 = Up" not in html(app)
     assert "Class 1: virginica" in app.text[0].value
-    app.sidebar.radio[1].set_value("Train").run()
+    app.sidebar.radio[2].set_value("Train").run()
     assert "Class 1 = Up" not in html(app)
     rows = pd.DataFrame({"x": range(100), "response": ["yes", "no"] * 50})
     app.file_uploader[0].upload("sample.csv", rows.to_csv(index=False).encode(), "text/csv").run()
@@ -38,7 +40,8 @@ def test_generic_uses_current_target_and_positive_class_only():
         assert f"Class 0: {negative}" in app.text[0].value
         app.button[-1].click().run()
         assert any(x.label == f"Probability of {positive}" for x in app.metric)
-    app.sidebar.radio[0].set_value("Time-series mode").run()
+    app.sidebar.radio[0].set_value("Research and tools").run()
+    app.sidebar.radio[1].set_value("Time-series mode").run()
     assert "Class 1 = Up" in html(app)
 
 
@@ -58,7 +61,8 @@ def test_published_counts_match_single_class_blocks():
 
 def test_part_b_selection_updates_counts_and_excludes_missing_scores():
     app = dashboard()
-    app.sidebar.radio[0].set_value("Part B results").run()
+    app.sidebar.radio[0].set_value("Research and tools").run()
+    app.sidebar.radio[1].set_value("Part B results").run()
     app.selectbox[0].set_value(30)
     app.selectbox[2].set_value("roc_auc").run()
     assert not app.error and not app.exception

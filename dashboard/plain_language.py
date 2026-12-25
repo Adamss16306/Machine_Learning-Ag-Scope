@@ -64,3 +64,18 @@ def forecast_description(result):
         return direction, f'{float(result["score"]):.1%}'
     # A decision score is not a probability or calibrated confidence.
     return direction, None
+
+
+def automatic_method(selected, horizon):
+    """Use only pre-evaluation validation scores to choose the default method."""
+    options = selected.loc[selected["horizon_days"].eq(horizon)]
+    ordered = options.sort_values(
+        ["best_cv_ba", "best_cv_auc", "model"],
+        ascending=[False, False, True], kind="stable",
+    )
+    return ordered.iloc[0]["model"]
+
+
+def overall_accuracy(pooled):
+    """Prediction-weighted overall accuracy across all published configurations."""
+    return float((pooled["tn"].sum() + pooled["tp"].sum()) / pooled["n_rows"].sum())

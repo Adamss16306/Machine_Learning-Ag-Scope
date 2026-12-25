@@ -32,19 +32,21 @@ def test_app_home_and_generic_mode():
     assert not at.exception and not at.error
     assert at.title[0].value=="Ag-Scope"
     assert at.sidebar.radio[0].value == "Final Deployment Models"
-    at.sidebar.radio[0].set_value("Time-series mode").run()
+    at.sidebar.radio[0].set_value("Research and tools").run()
+    at.sidebar.radio[1].set_value("Time-series mode").run()
     assert any("Predict three horizons" in x.value for x in at.subheader)
     at.sidebar.selectbox[0].set_value("XGBoost").run()
     assert not at.exception and not at.error
     assert any("Predict three horizons" in x.value for x in at.subheader)
-    at.sidebar.radio[0].set_value("Generic tabular mode").run()
+    at.sidebar.radio[0].set_value("Research and tools").run()
+    at.sidebar.radio[1].set_value("Generic tabular mode").run()
     assert not at.exception and not at.error
     assert any("Built-in example" in c.value for c in at.caption)
     assert len(at.number_input) == 4
     at.button[0].click().run()
     assert not at.exception and not at.error
     assert any("Probability" in m.label for m in at.metric)
-    at.sidebar.radio[1].set_value("Train").run()
+    at.sidebar.radio[2].set_value("Train").run()
     assert not at.exception and not at.error
 
 def test_generic_binary_training_and_prediction():
@@ -85,7 +87,8 @@ def test_part_a_report():
     from streamlit.testing.v1 import AppTest
     from dashboard import ROOT
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
-    at.sidebar.radio[0].set_value("Part A results").run()
+    at.sidebar.radio[0].set_value("Research and tools").run()
+    at.sidebar.radio[1].set_value("Part A results").run()
     assert not at.exception and not at.error
     assert len(at.dataframe[0].value) == 3
     assert len(at.dataframe[1].value) == 24
