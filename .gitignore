@@ -58,3 +58,9 @@ results/summary/feature_experiments/feature_sets/**/predictions.csv
 results/summary/feature_experiments/validation/**/predictions.csv
 results/summary/feature_experiments/validation/**/baseline_predictions.csv
 results/summary/feature_experiments/validation/**/*.zip
+
+
+
+# Local further evaluation predictions
+results/summary/feature_experiments/further_evaluation/**/predictions.csv
+results/summary/feature_experiments/further_evaluation/**/baseline_predictions.csv

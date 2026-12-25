@@ -42,6 +42,15 @@ def build_schedule(config, data, blocks):
                     and end == cutoff
                 )
 
+                # A final block may have no possible outcome
+                # when its horizon reaches the phase cutoff.
+                if phase == "further_evaluation":
+                    allowed = (
+                            end == cutoff
+                            and start + pd.Timedelta(days=horizon)
+                            >= cutoff
+                    )
+
                 if not allowed:
                     raise ValueError(
                         f"Unexpected empty block: "
