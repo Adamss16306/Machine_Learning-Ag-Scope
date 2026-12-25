@@ -1,0 +1,21 @@
+feature_sets:
+  compact:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+
+  extended:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - distance_sma_12
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+      - simple_return_12
+      - simple_return_133

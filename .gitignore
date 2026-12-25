@@ -46,3 +46,7 @@ results/summary/feature_experiments/E*/**/*_predictions.csv
 
 # Feature experiment pilot outputs
 results/summary/feature_experiments/pilot/
+
+
+# Combined feature experiment predictions
+results/summary/feature_experiments/feature_sets/**/predictions.csv
