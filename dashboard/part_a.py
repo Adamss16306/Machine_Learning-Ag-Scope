@@ -6,7 +6,7 @@ import streamlit as st
 
 from dashboard import HORIZONS, MODELS_DIR, OUT
 from dashboard.ui import (
-    MODEL_LABELS, cards, choose_bar, day_label, heading, metric_columns, prediction_cards,
+    MODEL_LABELS, cards, choose_bar, day_label, heading, metric_columns, prediction_cards, target_date,
 )
 from src.model_export import load_model, predict_model
 
@@ -67,13 +67,14 @@ def show_predictions(features, selection):
             pred = predict_model(artifact, row).iloc[0]
             results.append({
                 "Days": days,
+                "Target (UTC)": target_date(selected, days),
                 "Model": artifact["metadata"]["model_name"],
                 "Direction": "Up" if pred.prediction else "Down / unchanged",
                 "Score": float(pred.score),
                 "Score type": "SVM margin" if pred.score_type == "decision_function" else "Probability of Up",
             })
-        prediction_cards((r["Days"], r["Model"], r["Direction"], r["Score"], r["Score type"])
-                         for r in results)
+        prediction_cards(((r["Days"], r["Model"], r["Direction"], r["Score"], r["Score type"])
+                         for r in results), selected)
         with st.expander("Prediction table"):
             st.dataframe(pd.DataFrame(results), hide_index=True)
         st.caption("Predictions use the original Part A models. Historical selections can include training dates. SVM margins are not probabilities.")

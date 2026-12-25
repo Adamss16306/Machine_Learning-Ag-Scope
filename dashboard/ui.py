@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import streamlit as st
 
 MODEL_LABELS = {
@@ -50,25 +51,46 @@ def cards(rows):
     st.html('<div class="ag-cards">' + "".join(parts) + '</div>')
 
 
-def prediction_cards(results):
+def target_date(selected, days):
+    """Nominal calendar horizon, not an assertion about future trading hours."""
+    return (selected + pd.Timedelta(days=int(days))).strftime("%d %b %Y · %H:%M UTC")
+
+
+def prediction_cards(results, selected):
     rows = []
     for days, name, direction, score, score_type in results:
         up = direction == "Up"
         score_text = (f"SVM margin {score:+.3f}" if score_type == "SVM margin"
                       else f"Up probability {score:.1%}")
         rows.append((f"{day_label(days)}  ·  {MODEL_LABELS.get(name, name)}",
-                     ("↗ " if up else "↘ ") + direction, score_text, "up" if up else "down"))
+                     ("↗ " if up else "↘ ") + direction,
+                     f"{target_date(selected, days)}\n{score_text}", "up" if up else "down"))
     cards(rows)
+    st.caption("Each direction compares with the selected close. Dates are calendar targets in UTC. "
+               "If the market is closed, evaluation uses the first available close at or after the target.")
 
 
 def choose_bar(features):
     """Only use completed bars through the chosen time in the price preview."""
+    latest = features.decision_time.iloc[-1]
+    now = pd.Timestamp.now(tz="UTC")
+    age = int((now - latest).total_seconds() // 3600)
+    if age >= 8:
+        st.warning(f"Latest close in this dataset · {latest:%d %b %Y %H:%M UTC} "
+                   f"({age // 24}d {age % 24}h ago). Dates start from the selected bar, not today. "
+                   "The market may be closed or the data may be out of date.")
+    else:
+        st.caption(f"Latest completed close in this dataset · {latest:%d %b %Y %H:%M UTC}")
     left, right = st.columns([1, 1.25], vertical_alignment="center")
     with left:
+        if "silver_close" in st.session_state and not features.decision_time.eq(st.session_state.silver_close).any():
+            st.session_state.pop("silver_close", None)
         selected = st.selectbox("Bar closing timestamp (UTC)",
                                 features.decision_time.iloc[::-1].tolist(),
                                 format_func=lambda t: t.strftime("%d %b %Y  ·  %H:%M"),
-                                icon=":material/schedule:")
+                                icon=":material/schedule:", key="silver_close")
+        if selected != latest:
+            st.caption("Historical selection · choose the first timestamp to return to the latest bar.")
     history = features.loc[features.decision_time.le(selected), "close"].tail(60)
     if not history.empty:
         values = history.to_numpy(dtype=float)

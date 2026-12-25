@@ -54,3 +54,9 @@
  .ag-price {padding:8px 12px;}
  .ag-head p {font-size:.92rem;}
 }
+
+.ag-card small {white-space:pre-line;}
+@media(max-width:850px) {
+ .ag-card small {grid-column:1 / -1;}
+ .ag-card strong {grid-row:1;}
+}

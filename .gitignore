@@ -61,3 +61,5 @@ results/summary/feature_experiments/validation/**/*.zip
 # Local further evaluation predictions
 results/summary/feature_experiments/further_evaluation/**/predictions.csv
 results/summary/feature_experiments/further_evaluation/**/baseline_predictions.csv
+# Local Streamlit credentials
+.streamlit/secrets.toml
