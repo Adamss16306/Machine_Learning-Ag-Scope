@@ -8,6 +8,60 @@ feature_sets:
       - candle_body_1
       - simple_return_93
 
+  backward_without_rsi_31:
+    features:
+      - distance_sma_36
+      - volatility_133
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+      - simple_return_133
+
+  backward_without_distance_sma_36:
+    features:
+      - rsi_31
+      - volatility_133
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+      - simple_return_133
+
+  backward_without_volatility_133:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+      - simple_return_133
+
+  backward_without_volume_relative_31:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - candle_body_1
+      - simple_return_93
+      - simple_return_133
+
+  backward_without_candle_body_1:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - volume_relative_31
+      - simple_return_93
+      - simple_return_133
+
+  backward_without_simple_return_93:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_133
+
   extended:
     features:
       - rsi_31
