@@ -1,0 +1,7 @@
+candidate_id,feature_set,model,horizon_days,window_type,best_params,best_cv_ba,best_cv_auc,n_cv_folds
+xgb_01d_roll_compact,compact,xgboost,1,rolling,"{""model__learning_rate"": 0.1, ""model__max_depth"": 2, ""model__n_estimators"": 300}",0.5204843765198214,0.5173228860719616,36
+xgb_01d_exp_backward,backward_without_volume_relative_31,xgboost,1,expanding,"{""model__learning_rate"": 0.03, ""model__max_depth"": 2, ""model__n_estimators"": 300}",0.5183689161085657,0.5142897482245867,36
+xgb_07d_roll_compact,compact,xgboost,7,rolling,"{""model__learning_rate"": 0.1, ""model__max_depth"": 4, ""model__n_estimators"": 150}",0.5301222120949156,0.5335855220524841,36
+xgb_07d_exp_forward,compact_plus_return133,xgboost,7,expanding,"{""model__learning_rate"": 0.03, ""model__max_depth"": 4, ""model__n_estimators"": 150}",0.5303653965897116,0.5428034646658739,36
+xgb_30d_exp_forward,compact_plus_return133,xgboost,30,expanding,{},0.5395399708338857,0.5375506356150662,35
+xgb_30d_exp_backward,backward_without_volume_relative_31,xgboost,30,expanding,{},0.5375817535021432,0.5432252308984047,35
