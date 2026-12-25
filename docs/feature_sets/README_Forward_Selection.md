@@ -1,5 +1,4 @@
-# Forward Feature Selection — Round 1
-
+# Forward Feature Selection
 ## 1. Objective
 
 Evaluate the individual contribution of three additional
@@ -145,3 +144,99 @@ Further feature selection and subsequent validation
 are required before determining the final feature set.
 
 **Experiment status: Forward selection round 1 completed.**
+
+
+
+---
+
+## 12. Forward Selection — Round 2
+
+### Objective
+
+Evaluate whether adding an eighth feature improves
+the winning seven-feature combination from Round 1.
+
+The starting feature set was `compact_plus_return133`,
+with an overall Balanced Accuracy of 52.43%.
+
+### Experiments
+
+| Experiment | Added Feature | Total Features |
+|---|---|---:|
+| forward_r2_plus_return12 | simple_return_12 | 8 |
+| forward_r2_plus_sma12 | distance_sma_12 | 8 |
+
+All experimental settings remained unchanged.
+
+### Execution Summary
+
+| Experiment | Fits | Predictions | Runtime (min) |
+|---|---:|---:|---:|
+| Round 2 + Return 12 | 900 | 119,145 | 2.08 |
+| Round 2 + SMA 12 | 900 | 119,145 | 3.55 |
+| Total | 1,800 | 238,290 | 5.63 |
+
+### Overall Results
+
+| Feature Set | Accuracy | Balanced Accuracy | ROC AUC | F1 |
+|---|---:|---:|---:|---:|
+| Round 1 Winner | 52.39% | 52.43% | 0.5338 | 52.86% |
+| Round 2 + Return 12 | 52.30% | 52.32% | 0.5316 | 52.86% |
+| Round 2 + SMA 12 | 52.18% | 52.21% | 0.5312 | 52.65% |
+
+Neither additional feature improved overall Balanced Accuracy.
+
+### Yearly Stability
+
+| Year | Round 1 Winner | + Return 12 | + SMA 12 |
+|---|---:|---:|---:|
+| 2016 | 51.95% | 51.59% | 52.04% |
+| 2017 | 61.73% | 61.18% | 61.51% |
+| 2018 | 47.57% | 47.47% | 47.24% |
+| 2019 | 51.71% | 51.99% | 51.22% |
+| 2020 | 47.04% | 47.34% | 47.01% |
+| Mean | 52.00% | 51.91% | 51.80% |
+
+All three combinations exceeded their baseline in
+47 out of 75 yearly model-horizon evaluations.
+
+None consistently exceeded the baseline across all
+five years for any model-horizon combination.
+
+### Final Forward Selection
+
+The selected forward feature set contains:
+
+- `rsi_31`
+- `distance_sma_36`
+- `volatility_133`
+- `volume_relative_31`
+- `candle_body_1`
+- `simple_return_93`
+- `simple_return_133`
+
+### Total Execution
+
+Across both forward selection rounds:
+
+- Experiments: 5
+- Model fits: 4,500
+- Predictions: 595,725
+- Total runtime: 12.53 minutes
+
+### Conclusion
+
+Forward selection stopped at seven features because
+neither remaining candidate improved overall
+Balanced Accuracy.
+
+The selected combination is a screening-stage candidate,
+not a final validated feature set.
+
+Performance improvements were small, and statistical
+significance was not established.
+
+The selected combination will be compared against
+the Backward Elimination winner before final validation.
+
+**Status: Forward Feature Selection completed.**

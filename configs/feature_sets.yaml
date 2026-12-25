@@ -49,3 +49,25 @@ feature_sets:
       - candle_body_1
       - simple_return_93
       - simple_return_133
+
+  forward_r2_plus_return12:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+      - simple_return_133
+      - simple_return_12
+
+  forward_r2_plus_sma12:
+    features:
+      - rsi_31
+      - distance_sma_36
+      - volatility_133
+      - volume_relative_31
+      - candle_body_1
+      - simple_return_93
+      - simple_return_133
+      - distance_sma_12

@@ -133,3 +133,25 @@ def test_forward_selection_feature_sets(
     assert len(selected) == len(compact) + 1
     assert set(compact).issubset(selected)
     assert set(selected) - set(compact) == {added_feature}
+
+
+
+@pytest.mark.parametrize(
+    "set_name, added_feature",
+    [
+        ("forward_r2_plus_return12", "simple_return_12"),
+        ("forward_r2_plus_sma12", "distance_sma_12"),
+    ],
+)
+def test_forward_round_two(set_name, added_feature):
+
+    sets = load_feature_sets()
+
+    base = sets["compact_plus_return133"]["features"]
+    selected = sets[set_name]["features"]
+
+    # Keep the winning features and add only one.
+    assert len(base) == 7
+    assert len(selected) == 8
+    assert set(base).issubset(selected)
+    assert set(selected) - set(base) == {added_feature}
