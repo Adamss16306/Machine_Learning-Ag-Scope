@@ -80,7 +80,7 @@ def fetch_market():
         response = requests.get(
             ENDPOINT.format(account=account),
             headers={"Authorization": f"Bearer {token}", "Accept-Datetime-Format": "RFC3339"},
-            params={"price": "B", "granularity": "H4", "count": 500, "dailyAlignment": 0,
+            params={"price": "B", "granularity": "H4", "count": 1000, "dailyAlignment": 0,
                     "alignmentTimezone": "UTC", "smooth": "false"},
             timeout=(4, 10), allow_redirects=False,
         )

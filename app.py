@@ -343,6 +343,29 @@ def show_generic(name, action):
 def run_app():
     st.set_page_config(page_title="Ag-Scope | Classification", page_icon="📈", layout="wide")
     mode = setup()
+
+    from dashboard.final_ui import (
+        show_final_models,
+        show_further_evaluation,
+        show_combined_tuning,
+    )
+
+    final_views = {
+        "Final Deployment Models": show_final_models,
+        "Further Evaluation": show_further_evaluation,
+        "Combined Tuning Analysis": show_combined_tuning,
+    }
+
+    if mode in final_views:
+        try:
+            final_views[mode]()
+        except (ValueError, KeyError, OSError) as exc:
+            st.error(str(exc))
+        finally:
+            st.caption(
+                "Academic research only. Not financial advice."
+            )
+        return
     generic = mode == "Generic tabular mode"
     try:
         if mode == "Part B results":

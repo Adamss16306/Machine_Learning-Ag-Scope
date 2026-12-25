@@ -388,3 +388,94 @@ def test_full_final_export(tmp_path, monkeypatch):
 
             assert row["sha256"] == file_sha256(path)
             assert int(row["bytes"]) == path.stat().st_size
+
+        from dashboard.final_models import (
+            load_final_models,
+            predict_final_model,
+        )
+
+        loaded_manifest, artifacts = load_final_models(
+            directory=output,
+            selection_path=selected_path,
+        )
+
+        assert loaded_manifest == manifest
+        assert len(artifacts) == 15
+
+        timestamps = pd.date_range(
+            "2025-01-01",
+            periods=1500,
+            freq="4h",
+            tz="UTC",
+        )
+
+        close = 30 + np.cumsum(
+            rng.normal(0, 0.03, len(timestamps))
+        )
+
+        bars = pd.DataFrame({
+            "timestamp": timestamps,
+            "open": close - 0.01,
+            "high": close + 0.05,
+            "low": close - 0.05,
+            "close": close,
+            "volume": rng.integers(
+                100, 1000, len(timestamps)
+            ),
+        })
+
+        for (model, horizon), artifact in artifacts.items():
+            prepared, predictions = predict_final_model(
+                artifact,
+                bars,
+                as_of=timestamps[-1] + pd.Timedelta(hours=4),
+            )
+
+            assert len(prepared) == len(predictions)
+            assert not predictions.empty
+
+            features = artifact["features"]
+
+            assert [
+                column for column in prepared.columns
+                if column in features
+            ] == features
+
+            assert predictions["prediction"].isin([0, 1]).all()
+            assert np.isfinite(predictions["score"]).all()
+
+            if model != "svm":
+                assert predictions["score"].between(0, 1).all()
+
+            print(
+                f"Dashboard inference verified: "
+                f"{model} / {horizon}d / "
+                f"{len(features)} features"
+            )
+
+        import pytest
+
+        first_path = next(output.glob("*.joblib"))
+        original_bytes = first_path.read_bytes()
+
+        try:
+            first_path.write_bytes(
+                original_bytes + b"corrupted"
+            )
+
+            with pytest.raises(
+                ValueError, match="Checksum mismatch"
+            ):
+                load_final_models(output, selected_path)
+
+            first_path.unlink()
+
+            with pytest.raises(
+                FileNotFoundError, match="Missing model"
+            ):
+                load_final_models(output, selected_path)
+
+        finally:
+            first_path.write_bytes(original_bytes)
+
+        print("Checksum and missing artifact tests passed.")
