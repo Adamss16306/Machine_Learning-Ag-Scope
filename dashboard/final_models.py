@@ -30,6 +30,18 @@ def file_sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def selection_hash_matches(path, expected):
+    """Verify selection bytes across LF and CRLF checkouts."""
+    raw = Path(path).read_bytes()
+    lf = raw.replace(b"\r\n", b"\n")
+    crlf = lf.replace(b"\n", b"\r\n")
+
+    return any(
+        hashlib.sha256(content).hexdigest() == expected
+        for content in (raw, lf, crlf)
+    )
+
+
 def read_final_manifest(
     directory=FINAL_MODELS_DIR,
     selection_path=SELECTION_PATH,
@@ -57,7 +69,7 @@ def read_final_manifest(
     ):
         raise ValueError("Invalid final deployment manifest.")
 
-    if manifest["selection_sha256"] != file_sha256(selection_path):
+    if not selection_hash_matches(selection_path, manifest["selection_sha256"]):
         raise ValueError("Approved configuration hash mismatch.")
 
     selected = load_selected_configurations(selection_path)

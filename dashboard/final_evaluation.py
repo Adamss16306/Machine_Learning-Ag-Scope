@@ -7,7 +7,7 @@ import pandas as pd
 
 from dashboard.final_models import (
     SELECTION_PATH,
-    file_sha256,
+    selection_hash_matches,
 )
 
 from src.feature_experiments.evaluation_runner import (
@@ -50,7 +50,7 @@ def read_further_evaluation(directory=EVALUATION_DIR):
     if manifest.get("configuration_count") != 15:
         raise ValueError("Expected 15 evaluated configurations.")
 
-    if manifest.get("selection_sha256") != file_sha256(SELECTION_PATH):
+    if not selection_hash_matches(SELECTION_PATH, manifest.get("selection_sha256")):
         raise ValueError("Evaluation selection hash mismatch.")
 
     if (
