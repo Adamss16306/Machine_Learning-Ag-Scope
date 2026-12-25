@@ -1,6 +1,6 @@
 # Ag-Scope combined tuning review
 
-**Decision requested:** review 15 proposals, including nine pairs flagged below. All choices remain pending. Approving the XGBoost input resolved which run to use. The team still needs to approve the individual configurations.
+**Approved for handoff.** The team accepted all 15 proposals from `b9a57cd` unchanged, including `dt_30d_roll_backward` and `xgb_07d_exp_forward`. Use [selected_configurations.csv](selected_configurations.csv) for further evaluation. The original recommendations retain their pre-approval status for reproducibility.
 
 The review covers 2021–2023. Thirty unique candidates formed 15 model and horizon pairs. All 8,988 fits completed, with 252 candidate and parameter combinations and zero failed candidates. All 30 defaults reproduced the original validation metrics across 1,070 candidate-months within 1e-12. Sixteen candidates improved pooled balanced accuracy (BA) and fourteen retained default settings.
 
@@ -30,9 +30,9 @@ The [recommendations](recommendations.csv) include exact parameter JSON, alterna
 
 Pooled BA determines the rank. Pooled ROC-AUC breaks BA ties. An exact tie keeps both candidates at rank 1. The comparison retains runner scores at full precision. Stability and yearly results provide supporting evidence. They do not reorder the candidates.
 
-Review flags highlight an exact tie, a BA margin below 0.10 pp, an alternative with higher pooled AUC or an alternative that leads on BA in at least two years. The 0.10 pp cutoff is a review aid chosen for this report. It has no statistical significance interpretation. All 15 choices need approval, including the six routine pairs.
+Review flags highlight an exact tie, a BA margin below 0.10 pp, an alternative with higher pooled AUC or an alternative that leads on BA in at least two years. The 0.10 pp cutoff is a review aid chosen for this report. It has no statistical significance interpretation.
 
-- **Decision Tree, 30 days.** Both rolling variants tie at 56.566% BA and 55.105% AUC. They have identical yearly BA, monthly BA and AUC dispersion, and winning parameters. The provisional recommendation is Backward for its six features versus Forward's seven. This simplicity preference requires team agreement.
+- **Decision Tree, 30 days.** Both rolling variants tie at 56.566% BA and 55.105% AUC. They have identical yearly BA, monthly BA and AUC dispersion, and winning parameters. The team approved Backward for its six features versus Forward's seven.
 - **Naive Bayes.** The 1-day Forward lead is 0.0633 pp and comes from 2023. At 7 days the Forward BA lead is just 0.0038 pp and Backward has higher AUC. At 30 days Forward leads BA and Backward leads AUC. All six retained defaults.
 - **Random Forest.** At 7 days Expanding leads by 0.2732 pp overall, driven by 2023. Rolling leads in 2021 and 2022. At 30 days Forward leads on BA and Backward on AUC. Expanding Forward retains its default.
 - **SVM, 30 days.** Expanding leads by 2.892 pp overall and has lower monthly BA dispersion (13.72 vs 19.40 pp). Its 2021 advantage of 11.20 pp outweighs losses of 3.73 and 1.89 pp in 2022 and 2023. Rolling has higher pooled AUC.
@@ -57,8 +57,8 @@ The [source inventory](../approved_inputs.csv) pins the shared registry at `41e0
 - Defined monthly BA and AUC coverage is 36/36, 35/36 and 26/35 at 1, 7 and 30 days. There are 840 undefined values for each metric across all option-months. Those entries are never imputed. Paired gains compare a candidate with its own default. CSV scores use fractions and fields ending in `_pp` use percentage points.
 - The development period informed both shortlisting and tuning. No 2024–2026 outcomes were used, no grid was modified and no further evaluation was initiated.
 
-## Reproduce and approve
+## Reproduce the review and verify the handoff
 
 From the repository root, run `python -m src.tuning_analysis.review --output local/review` to verify the pinned inputs and regenerate the comparison, annual evidence and proposals. The two audit tables additionally require the original local validation predictions.
 
-The nine fields in the existing export contract match Adam's runner at `497a5ff`. All 30 parameter objects passed pipeline parameter checks without fitting. The recommendations use `proposed_id` to keep the review separate from approval. After the team signs off on one ID per pair, follow the [reviewed export procedure](../../../../docs/tuning_analysis/README.md). No final configuration file is part of this review.
+The [reviewed export](../../../../docs/tuning_analysis/README.md) contains exactly nine columns and one approved row for each model and horizon. Adam's runner at `497a5ff` accepted all 15 rows with `--check-input`. This check did not start further evaluation.
