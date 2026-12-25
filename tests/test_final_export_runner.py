@@ -279,9 +279,16 @@ def test_full_final_export(tmp_path, monkeypatch):
             np.arange(len(data)) % 2
         )
 
-    def fake_prepare_feature_set(config, feature_set):
-        features = feature_sets[feature_set]["features"]
-        return data.copy(), list(features)
+    def fake_prepare_feature_set(config, features):
+        assert isinstance(features, list)
+        assert features
+
+        base_columns = [
+            column for column in data.columns
+            if column not in all_features
+        ]
+
+        return data.loc[:, base_columns + features].copy()
 
     monkeypatch.setattr(
         runner,

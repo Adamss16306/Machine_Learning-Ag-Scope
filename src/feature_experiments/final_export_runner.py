@@ -187,12 +187,17 @@ def run_final_export(
 
             if feature_set not in feature_cache:
                 feature_cache[feature_set] = prepare_feature_set(
-                    config, feature_set
+                    config, features
                 )
 
-            data, prepared_features = feature_cache[feature_set]
+            data = feature_cache[feature_set]
 
-            if list(prepared_features) != features:
+            prepared_features = [
+                column for column in data.columns
+                if column in features
+            ]
+
+            if prepared_features != features:
                 raise ValueError("Prepared feature order mismatch.")
 
             frame = horizon_frame(data, horizon)
