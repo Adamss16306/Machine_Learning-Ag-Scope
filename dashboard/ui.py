@@ -33,7 +33,15 @@ def setup():
             st.title("Ag-Scope", anchor=False)
         return st.radio("Mode", ["Final Deployment Models", "Further Evaluation",
                           "Combined Tuning Analysis", "Time-series mode", "Part A results",
-                          "Part B results", "Generic tabular mode"], key="workspace", width="stretch")
+                          "Part B results", "Generic tabular mode"], key="workspace", width="stretch", format_func=lambda value: {
+                              "Final Deployment Models": "Silver price outlook",
+                              "Further Evaluation": "Forecast reliability",
+                              "Combined Tuning Analysis": "Research: model tuning",
+                              "Time-series mode": "Historical tools",
+                              "Part A results": "Research: Part A",
+                              "Part B results": "Research: Part B",
+                              "Generic tabular mode": "Custom classification",
+                          }.get(value, value))
 
 
 def heading(tag, title, description):
