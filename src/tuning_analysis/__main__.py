@@ -10,7 +10,7 @@ from .registry import read_rows, write_rows
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("members", type=Path, nargs="+", help="Folders with summary.csv and folds.csv")
+    parser.add_argument("members", type=Path, nargs="+", help="Completed shared tuning run folders")
     parser.add_argument("--output", required=True, type=Path, help="New output directory")
     parser.add_argument("--reviewed-ids", type=Path, help="Reviewed CSV containing candidate_id")
     args = parser.parse_args(argv)

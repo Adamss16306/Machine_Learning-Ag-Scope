@@ -68,11 +68,22 @@ def _fold_key(row):
 
 
 def _load(folders, registry):
-    """Keep the provisional file layout separate from the comparison logic."""
+    """Use one input format across a comparison and verify native outputs before pooling."""
     summaries, folds = {}, defaultdict(dict)
+    folders = list(folders)
+    native = any((p / "manifest.json").exists() or (p / "best_parameters.csv").exists()
+                 for p in folders)
+    if native:
+        from .runner import read_member, split_reference
+        reference = split_reference()
     for folder in folders:
         ids = set()
-        for row in read_rows(folder / "summary.csv", SUMMARY):
+        if native:
+            member_rows, member_folds = read_member(folder, registry, reference)
+        else:
+            member_rows = read_rows(folder / "summary.csv", SUMMARY)
+            member_folds = read_rows(folder / "folds.csv", FOLD)
+        for row in member_rows:
             cid = row["candidate_id"]
             if cid in summaries:
                 raise ValueError(f"Duplicate candidate: {cid}")
@@ -85,7 +96,7 @@ def _load(folders, registry):
             ids.add(cid)
         if not ids:
             raise ValueError(f"Empty member summary in {folder}")
-        for row in read_rows(folder / "folds.csv", FOLD):
+        for row in member_folds:
             cid = row["candidate_id"]
             if cid not in ids or row["protocol_id"] != summaries[cid]["protocol_id"]:
                 raise ValueError(f"Unmatched member or CV protocol: {cid}")

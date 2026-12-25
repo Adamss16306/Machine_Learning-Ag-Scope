@@ -23,9 +23,19 @@ From the repository root, run `python -m src.tuning_analysis.registry` to verify
 
 ## Scope and handoff
 
-This module checks post-run results. It contains no model fitting, grid search, CV split generation or automatic model choice. Tuning is pending the team's shared runner and agreed protocol. No real CV scores or final configurations have been generated. Keep raw predictions and checkpoints local.
+The shared runner was reviewed at [90e1d62](https://github.com/Adamss16306/Machine_Learning-Ag-Scope/commit/90e1d623dd350de84f61381ef4e5b2dff870a5df). Sara's [completed run](../../results/summary/hyperparameter_tuning/sara/README.md) covers 12 candidates. Combined ranking requires the other 18. Keep predictions and checkpoints local. Final export requires explicit team decisions.
 
-The **input mapping below is provisional** until the team publishes the runner's result schema. It describes the fields used by the analysis. Map the actual outputs at the loading boundary in `src/tuning_analysis/analysis.py` before using real results. Do not change the runner's grid, scoring rules or purged splits to fit an adapter. Where the runner provides IDs, use its identities for protocols and exact row sets. An interval alone cannot establish that two evaluations used the same rows.
+### Shared runner input
+
+Pass the published `selected_candidates.csv` explicitly with `--candidates` on every run. The runner's alternative validation shortlist generates different IDs. Keep the registry unchanged. The adapter accepts either LF or CRLF line endings. Each member folder needs the five original CSV files and `manifest.json`. No manual conversion is required.
+
+The adapter validates completed runs, registry checksums, grids, feature lists, protocol, seed, cutoff, counts, candidate metadata, default and winning parameters, rank order, confusion totals and undefined metrics. It reads the runner's rolling configuration template separately from each candidate's actual window. It reconstructs expected monthly splits using the project's local H4 data, verifies boundaries, purging, counts, class totals and the December 2023 skip, then uses the reconstructed decision times, targets and labels for the internal row IDs. No models are fitted during analysis.
+
+The six shared files contain aggregate evidence. They omit per-row scores and row hashes. The reconstructed IDs describe the expected calendar. Exact row provenance requires local source data and checkpoint signatures. Pooled ROC-AUC comes from the runner and cannot be recomputed from monthly summaries. Retain local checkpoints for reproducibility.
+
+### Internal comparison format
+
+The following normalized layout is retained for legacy inputs and synthetic tests. A comparison uses one format throughout.
 
 ### Summary input
 
@@ -54,7 +64,7 @@ Within each model and horizon pair, both candidates must share the protocol, tes
 
 ## Review workflow
 
-From the repository root, pass the three local member folders after the adapter has been reconciled with the shared runner.
+From the repository root, pass the three completed member folders.
 
 ```powershell
 python -m src.tuning_analysis local/adam local/osama local/sara --output local/review
@@ -79,8 +89,8 @@ candidate_id,feature_set,model,horizon_days,window_type,best_params,best_cv_ba,b
 ## Verification
 
 ```powershell
-python -m pytest tests/test_tuning_analysis.py -q
+python -m pytest tests/test_tuning_analysis.py tests/test_tuning_runner_adapter.py -q
 python -m pytest tests -q
 ```
 
-Registry tests check the original shortlist, including exact score strings and ID stability under reordering. All CV examples in tests are synthetic. They exercise coverage, protocol and date errors, malformed parameters, missing metrics, rank ties and the explicit review step. No holdout results inform these tests or the registry.
+Registry tests check exact score strings and stable IDs. Synthetic tests cover comparisons, ties and the explicit review step. Native adapter tests use Sara's completed results and deliberately corrupt temporary copies to check rejection of partial runs, incorrect grids, inconsistent folds, invalid ranks and changed scores. No holdout results inform these tests or the registry.
