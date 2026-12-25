@@ -1,0 +1,205 @@
+{
+  "phase": "further_evaluation",
+  "evaluation_start": "2024-01-01 00:00:00+00:00",
+  "evaluation_end": "2026-12-01 00:00:00+00:00",
+  "selection_sha256": "86875bbd26637de43b893c93b2a42ed85663312bb98c02947563ce4d4800d749",
+  "configuration_count": 15,
+  "planned_fits": 520,
+  "completed_fits": 520,
+  "prediction_count": 69165,
+  "baseline_prediction_count": 82998,
+  "skipped_blocks": [
+    {
+      "horizon_days": 30,
+      "block_id": 35,
+      "test_start": "2026-11-01 00:00:00+00:00",
+      "test_end": "2026-12-01 00:00:00+00:00",
+      "reason": "skipped_no_eligible_targets"
+    }
+  ],
+  "train_only_preprocessing": true,
+  "hyperparameter_tuning": false,
+  "config": {
+    "project": {
+      "name": "Ag-Scope Feature Experiments",
+      "random_state": 42
+    },
+    "data": {
+      "path": "data/raw/XAGUSD_H4.csv",
+      "timeframe": "H4",
+      "timestamp_unit": "ms"
+    },
+    "targets": {
+      "horizons": [
+        1,
+        7,
+        30
+      ]
+    },
+    "features": {
+      "warmup_bars": 133,
+      "return_periods": [
+        1,
+        2,
+        3,
+        6,
+        12,
+        18,
+        31,
+        62,
+        93,
+        124,
+        133
+      ]
+    },
+    "feature_experiments": {
+      "E01": {
+        "feature": "simple_return",
+        "periods": [
+          1,
+          2,
+          3,
+          6,
+          12,
+          18,
+          31,
+          62,
+          93,
+          124,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E02": {
+        "feature": "volatility",
+        "periods": [
+          3,
+          6,
+          12,
+          18,
+          31,
+          36,
+          62,
+          93,
+          124,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E03": {
+        "feature": "rsi",
+        "periods": [
+          6,
+          12,
+          14,
+          18,
+          31,
+          62
+        ],
+        "warmup_bars": 620
+      },
+      "E04": {
+        "feature": "candle_body",
+        "periods": [
+          1
+        ],
+        "warmup_bars": 133
+      },
+      "E05": {
+        "feature": "distance_sma",
+        "periods": [
+          6,
+          12,
+          18,
+          31,
+          36,
+          62,
+          93,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E06": {
+        "feature": "volume_relative",
+        "periods": [
+          6,
+          12,
+          18,
+          31,
+          36,
+          62,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E07": {
+        "feature": "atr",
+        "periods": [
+          6,
+          12,
+          14,
+          18,
+          31,
+          36,
+          62,
+          133
+        ],
+        "warmup_bars": 1330
+      }
+    },
+    "splitting": {
+      "start_date": "2015-01-01",
+      "first_test_date": "2016-01-01",
+      "window_types": [
+        "rolling"
+      ],
+      "rolling_months": 12,
+      "test_months": 1,
+      "step_months": 1,
+      "purge_overlapping_labels": true
+    },
+    "experiments": {
+      "screening": {
+        "start_date": "2016-01-01",
+        "end_date": "2021-01-01"
+      },
+      "validation": {
+        "start_date": "2021-01-01",
+        "end_date": "2024-01-01"
+      },
+      "further_evaluation": {
+        "start_date": "2024-01-01",
+        "end_date": "2026-12-01"
+      }
+    },
+    "baselines": [
+      "always_up"
+    ],
+    "models": [
+      "naive_bayes",
+      "decision_tree",
+      "random_forest",
+      "xgboost",
+      "svm"
+    ],
+    "training": {
+      "hyperparameter_tuning": false,
+      "n_jobs": 2
+    },
+    "evaluation": {
+      "primary_metric": "balanced_accuracy",
+      "metrics": [
+        "accuracy",
+        "precision",
+        "recall",
+        "f1",
+        "balanced_accuracy",
+        "roc_auc"
+      ]
+    },
+    "results": {
+      "path": "results/summary/feature_experiments/further_evaluation/rolling"
+    },
+    "active_phase": "further_evaluation"
+  }
+}
