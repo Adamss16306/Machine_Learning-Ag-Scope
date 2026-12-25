@@ -395,3 +395,92 @@ def test_feature_invalid_timestamps(feature):
 
     with pytest.raises(ValueError):
         build_feature(df, feature, 2)
+
+
+@pytest.fixture
+def candles():
+    return pd.DataFrame({
+        "timestamp": pd.date_range("2020-01-01", periods=4, freq="4h", tz="UTC"),
+        "high": [11.0, 15.0, 10.0, 9.0],
+        "low": [9.0, 13.0, 8.0, 9.0],
+        "close": [10.0, 14.0, 9.0, 9.0],
+        "volume": [0.0, 1.0, 3.0, 0.0],
+    }, index=[2, 4, 6, 8])
+
+
+def test_volume_relative_values(candles):
+    # log1p(volume) in units of log(2) is [0, 1, 2, 0].
+    result = build_feature(candles, "volume_relative", 2)
+    np.testing.assert_allclose(
+        result["volume_relative_2"], np.log(2) * np.array([np.nan, 0.5, 0.5, -1])
+    )
+    result = build_feature(candles, "volume_relative", 3)
+    np.testing.assert_allclose(
+        result["volume_relative_3"], [np.nan, np.nan, np.log(2), -np.log(2)]
+    )
+
+
+def test_atr_includes_gaps_and_normalizes_after_smoothing(candles):
+    # True ranges include an upward gap and a downward gap.
+    result = build_feature(candles, "atr", 1)
+    np.testing.assert_allclose(result["atr_1"], [2 / 10, 5 / 14, 6 / 9, 0])
+    result = build_feature(candles, "atr", 2)
+    np.testing.assert_allclose(
+        result["atr_2"], [np.nan, 3.5 / 14, 4.75 / 9, 2.375 / 9]
+    )
+
+
+@pytest.mark.parametrize("feature", ["volume_relative", "atr"])
+def test_flat_candles_and_warmup(candles, feature):
+    candles[["high", "low", "close"]] = 10.0
+    candles["volume"] = 0.0
+    result = build_feature(candles, feature, 3)
+    np.testing.assert_allclose(result[f"{feature}_3"], [np.nan, np.nan, 0, 0])
+    assert build_feature(candles, feature, 6)[f"{feature}_6"].isna().all()
+
+
+@pytest.mark.parametrize("feature", ["volume_relative", "atr"])
+def test_window_preserves_input_and_uses_only_past_and_current(candles, feature):
+    original = candles.copy()
+    result = build_feature(candles, feature, 2)
+    pd.testing.assert_frame_equal(candles, original)
+    assert list(result) == [*original.columns, f"{feature}_2"]
+    pd.testing.assert_frame_equal(result[original.columns], original)
+    prefix = build_feature(candles.iloc[:-1], feature, 2)
+    pd.testing.assert_frame_equal(result.iloc[:-1], prefix)
+
+
+@pytest.mark.parametrize("feature", ["volume_relative", "atr"])
+@pytest.mark.parametrize("period", [0, -1, 1.5, True, "2"])
+def test_invalid_window_period(candles, feature, period):
+    with pytest.raises(ValueError, match="positive integer"):
+        build_feature(candles, feature, period)
+
+
+@pytest.mark.parametrize("feature", ["volume_relative", "atr"])
+def test_invalid_window_timestamps(candles, feature):
+    with pytest.raises(ValueError, match="Timestamps"):
+        build_feature(candles.iloc[::-1], feature, 2)
+    candles.loc[4, "timestamp"] = candles.loc[2, "timestamp"]
+    with pytest.raises(ValueError, match="Timestamps"):
+        build_feature(candles, feature, 2)
+    candles.loc[4, "timestamp"] = pd.NaT
+    with pytest.raises(ValueError, match="Timestamps"):
+        build_feature(candles, feature, 2)
+
+
+@pytest.mark.parametrize("feature, column, value", [
+    ("volume_relative", "volume", -1),
+    ("volume_relative", "volume", np.inf),
+    ("volume_relative", "volume", np.nan),
+    ("atr", "close", 0),
+    ("atr", "close", np.nan),
+    ("atr", "high", np.inf),
+    ("atr", "high", 9),
+    ("atr", "low", 11),
+    ("atr", "low", -1),
+])
+def test_invalid_feature_inputs(candles, feature, column, value):
+    candles.loc[2, column] = value
+    with pytest.raises(ValueError):
+        build_feature(candles, feature, 2)
