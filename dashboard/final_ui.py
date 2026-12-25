@@ -1,5 +1,6 @@
 """Streamlit views for final deployment and published results."""
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -12,6 +13,7 @@ from dashboard.final_models import (
 )
 
 from dashboard.final_evaluation import (
+    EVALUATION_DIR,
     read_approved_configurations,
     read_combined_tuning,
     read_further_evaluation,
@@ -35,6 +37,14 @@ def show_final_models():
             width="stretch",
             hide_index=True,
         )
+        return
+
+    except (TypeError, ImportError, AttributeError) as exc:
+        st.error(
+            "Final models could not be loaded in this environment. "
+            "Use the reference environment specified in the deployment guide."
+        )
+        st.caption(str(exc))
         return
 
     st.success("15 verified final models loaded.")
@@ -148,11 +158,16 @@ def show_final_models():
                 "not probabilities."
             )
 
-        with st.expander("Recent predictions"):
-            st.dataframe(
-                predictions.tail(30),
-                width="stretch",
-            )
+        result = predictions.iloc[-1]
+
+        direction = "UP" if int(result["prediction"]) == 1 else "DOWN / UNCHANGED"
+
+        st.metric("Predicted direction", direction)
+
+        if model == "svm":
+            st.metric("SVM decision margin", f'{result["score"]:+.4f}')
+        else:
+            st.metric("UP probability", f'{result["score"]:.2%}')
 
 
 def show_further_evaluation():
@@ -199,6 +214,75 @@ def show_further_evaluation():
         [1, 7, 30],
         key="evaluation_horizon",
     )
+
+    st.subheader("Published historical performance")
+
+    pooled = tables["pooled_summary"]
+    pooled = pooled.loc[pooled["horizon_days"].eq(horizon)]
+
+    metrics = [
+        column for column in pooled.select_dtypes("number").columns
+        if column not in ("horizon_days",)
+        and any(token in column.lower() for token in (
+            "accuracy", "auc", "f1", "precision", "recall"
+        ))
+    ]
+
+    if metrics:
+        metric = st.selectbox("Performance metric", metrics)
+
+        chart = alt.Chart(pooled).mark_bar().encode(
+            x=alt.X("model:N", title="Model", sort="-y"),
+            y=alt.Y(f"{metric}:Q", title=metric),
+            color=alt.Color("model:N", legend=None),
+            tooltip=["model:N", f"{metric}:Q"],
+        )
+
+        st.altair_chart(chart, width="stretch")
+
+        for table_name, period_options in [
+            ("monthly_metrics", ["test_start", "month", "test_month", "block_start"]),
+            ("yearly_metrics", ["year", "test_year"]),
+        ]:
+            table = tables[table_name]
+            table = table.loc[table["horizon_days"].eq(horizon)]
+
+            period = next(
+                (p for p in period_options if p in table.columns),
+                None,
+            )
+
+            if period and metric in table.columns:
+                st.subheader(table_name.replace("_", " ").title())
+
+                chart = alt.Chart(table).mark_line(point=True).encode(
+                    x=alt.X(f"{period}:O", title="Period"),
+                    y=alt.Y(f"{metric}:Q", title=metric),
+                    color="model:N",
+                    tooltip=[f"{period}:O", "model:N", f"{metric}:Q"],
+                )
+
+                st.altair_chart(chart, width="stretch")
+
+    st.subheader("Published evaluation plots")
+
+    for prefix, title in [
+        ("confusion", "Confusion matrices"),
+        ("roc", "ROC curves"),
+    ]:
+        path = EVALUATION_DIR / "plots" / f"{prefix}_{horizon}d.png"
+
+        if path.exists():
+            st.image(str(path), caption=title, width="stretch")
+        else:
+            st.info(f"Published plot unavailable: {path.name}")
+
+    with st.expander("Approved model configurations"):
+        st.dataframe(
+            read_approved_configurations(),
+            width="stretch",
+            hide_index=True,
+        )
 
     for name, table in tables.items():
         st.subheader(name.replace("_", " ").title())

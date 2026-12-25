@@ -170,3 +170,32 @@ packages with the original virtual environment via a .pth file.
 It is not the production reference environment.
 
 No actual final deployment models were trained locally.
+
+## Final integration update
+
+Merged completed Further Evaluation from c6b520f
+and Final Model Export from 808e53a.
+
+Verified:
+- 15 approved configurations preserved.
+- 520 completed evaluation fits.
+- 69,165 historical predictions.
+- All 15 final model artifact checksums and sizes.
+- Training cutoff: 2026-12-01T00:00:00Z.
+- Cross-platform LF/CRLF selection hash validation.
+- Published evaluation tables and plots integrated.
+- Final Deployment Models is the default dashboard view.
+- All three new dashboard view smoke tests completed.
+
+No actual model training, tuning or metric recalculation
+was performed during integration.
+
+The local environment cannot deserialize the actual models
+because of the scikit-learn version mismatch (1.9.1 vs 1.10.0).
+The dashboard reports this incompatibility gracefully.
+
+Actual model loading, prediction verification, live OANDA
+testing and final acceptance remain required in the
+reference environment.
+
+Legacy experiment reports remain available separately.

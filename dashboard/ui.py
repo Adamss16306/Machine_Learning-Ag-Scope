@@ -31,8 +31,9 @@ def setup():
     with st.sidebar:
         with st.container(key="brand"):
             st.title("Ag-Scope", anchor=False)
-        return st.radio("Mode", ["Time-series mode", "Generic tabular mode", "Part A results",
-                          "Part B results", "Final Deployment Models", "Further Evaluation", "Combined Tuning Analysis"], key="workspace", width="stretch")
+        return st.radio("Mode", ["Final Deployment Models", "Further Evaluation",
+                          "Combined Tuning Analysis", "Part A results",
+                          "Part B results", "Generic tabular mode"], key="workspace", width="stretch")
 
 
 def heading(tag, title, description):
