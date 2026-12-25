@@ -19,6 +19,7 @@ def html(app):
 
 def test_generic_uses_current_target_and_positive_class_only():
     app = dashboard()
+    app.sidebar.radio[0].set_value("Time-series mode").run()
     assert "Class 1 = Up" in html(app)
     app.sidebar.radio[0].set_value("Generic tabular mode").run()
     assert not app.error and not app.exception

@@ -31,6 +31,8 @@ def test_app_home_and_generic_mode():
     at=AppTest.from_file(str(ROOT/"app.py"),default_timeout=60).run()
     assert not at.exception and not at.error
     assert at.title[0].value=="Ag-Scope"
+    assert at.sidebar.radio[0].value == "Final Deployment Models"
+    at.sidebar.radio[0].set_value("Time-series mode").run()
     assert any("Predict three horizons" in x.value for x in at.subheader)
     at.sidebar.selectbox[0].set_value("XGBoost").run()
     assert not at.exception and not at.error

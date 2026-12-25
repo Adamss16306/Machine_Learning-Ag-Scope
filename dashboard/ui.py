@@ -32,7 +32,7 @@ def setup():
         with st.container(key="brand"):
             st.title("Ag-Scope", anchor=False)
         return st.radio("Mode", ["Final Deployment Models", "Further Evaluation",
-                          "Combined Tuning Analysis", "Part A results",
+                          "Combined Tuning Analysis", "Time-series mode", "Part A results",
                           "Part B results", "Generic tabular mode"], key="workspace", width="stretch")
 
 

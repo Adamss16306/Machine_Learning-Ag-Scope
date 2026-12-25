@@ -94,6 +94,7 @@ def test_online_update_and_failure_keep_last_snapshot(monkeypatch):
                               market.MarketError("Network unavailable")])
     monkeypatch.setattr(market, "fetch_market", fetch)
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
+    app.sidebar.radio[0].set_value("Time-series mode").run()
     next(x for x in app.selectbox if x.label == "Dataset").set_value(market.ONLINE).run()
     assert not fetch.called and not app.dataframe
     app.button[0].click().run()
