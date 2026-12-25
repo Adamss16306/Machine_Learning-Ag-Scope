@@ -8,7 +8,7 @@ The [shared candidate registry](../../results/summary/feature_experiments/tuning
 candidate_id,feature_set,model,horizon_days,window_type,validation_ba,validation_auc
 ```
 
-The registry contains two configurations for each of 15 model and horizon pairs. Each model has six candidates over 1, 7 and 30 days. The 12 assignments for Sara are the six `naive_bayes` and six `decision_tree` rows. Validation BA and AUC refer to the pooled 2021–2023 analysis. Neither score is a default CV score.
+The registry contains two configurations for each of 15 model and horizon pairs. Each model has six candidates over 1, 7 and 30 days. Validation BA and AUC refer to the pooled 2021–2023 analysis. The review compares them with the independently reported default CV metrics.
 
 IDs encode the model, calendar horizon, window and feature set. For example, `nb_30d_exp_forward` refers to Naive Bayes, 30 days, expanding history and `compact_plus_return133`. Scores, rank, file order and team assignment never enter an ID.
 
@@ -23,7 +23,7 @@ From the repository root, run `python -m src.tuning_analysis.registry` to verify
 
 ## Scope and handoff
 
-The shared runner was reviewed at [90e1d62](https://github.com/Adamss16306/Machine_Learning-Ag-Scope/commit/90e1d623dd350de84f61381ef4e5b2dff870a5df). Sara's [completed run](../../results/summary/hyperparameter_tuning/sara/README.md) covers 12 candidates. Combined ranking requires the other 18. Keep predictions and checkpoints local. Final export requires explicit team decisions.
+The [combined review](../../results/summary/hyperparameter_tuning/combined/README.md) covers all 30 candidates. The four approved folders use the [shared runner](https://github.com/Adamss16306/Machine_Learning-Ag-Scope/commit/90e1d623dd350de84f61381ef4e5b2dff870a5df). Only Adam's verified XGBoost reproduction enters the comparison. Keep predictions and checkpoints local. Final export requires explicit team decisions.
 
 ### Shared runner input
 
@@ -64,20 +64,21 @@ Within each model and horizon pair, both candidates must share the protocol, tes
 
 ## Review workflow
 
-From the repository root, pass the three completed member folders.
+From the repository root, verify the 25 pinned files and reproduce the 30 candidate comparisons, 90 yearly rows and 15 pending proposals in a new folder.
 
 ```powershell
-python -m src.tuning_analysis local/adam local/osama local/sara --output local/review
+python -m src.tuning_analysis.review --output local/review
 ```
 
-This command produces only `combined_tuning.csv`. It retains every candidate, both sets of reported CV scores, paired gains in percentage points, defined and undefined fold counts, the defined fold IDs and the population standard deviation across defined scores in percentage points. The deviation is empty for fewer than two defined scores. Rank is assigned within each model and horizon by descending tuned BA and then descending tuned AUC. Exact ties share a dense rank. Missing BA or AUC leaves the rank blank.
+The shared `combined_tuning.csv` retains every candidate, both sets of reported CV scores, paired gains in percentage points, defined and undefined fold counts, the defined fold IDs and the population standard deviation across defined scores in percentage points. The deviation is empty for fewer than two defined scores. Rank is assigned within each model and horizon by descending tuned BA and then descending tuned AUC. Exact ties share a dense rank. Missing BA or AUC leaves the rank blank. The review command also emits `yearly_performance.csv` and `recommendations.csv`. The proposal IDs use a distinct column so a proposal file cannot be passed directly as an approval.
 
 ### After the team approves 15 IDs
 
 Use a separate review CSV with a `candidate_id` column containing one approved ID per model and horizon. Rank alone never triggers an export. The reviewer may select a lower-ranked configuration. The command below is for the post-review stage only.
 
 ```powershell
-python -m src.tuning_analysis local/adam local/osama local/sara --reviewed-ids local/approved.csv --output local/reviewed
+$root = "results/summary/hyperparameter_tuning"
+python -m src.tuning_analysis "$root/sara" "$root/svm" "$root/adam" "$root/xgboost_verified" --reviewed-ids local/approved.csv --output local/reviewed
 ```
 
 The module rechecks the inputs, rejects missing, duplicate, unknown or unscored choices and requires all 15 pairs. It writes `combined_tuning.csv` and `selected_configurations.csv` to a new directory. The latter preserves the approved order and has exactly the agreed nine columns.
@@ -89,7 +90,7 @@ candidate_id,feature_set,model,horizon_days,window_type,best_params,best_cv_ba,b
 ## Verification
 
 ```powershell
-python -m pytest tests/test_tuning_analysis.py tests/test_tuning_runner_adapter.py -q
+python -m pytest tests/test_tuning_analysis.py tests/test_tuning_runner_adapter.py tests/test_tuning_review.py -q
 python -m pytest tests -q
 ```
 
