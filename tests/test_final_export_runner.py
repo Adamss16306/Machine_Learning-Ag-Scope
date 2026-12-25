@@ -283,6 +283,11 @@ def test_full_final_export(tmp_path, monkeypatch):
         assert isinstance(features, list)
         assert features
 
+        assert any(
+            features == settings["features"]
+            for settings in feature_sets.values()
+        )
+
         base_columns = [
             column for column in data.columns
             if column not in all_features

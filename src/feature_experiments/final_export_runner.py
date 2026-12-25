@@ -192,6 +192,9 @@ def run_final_export(
 
             data = feature_cache[feature_set]
 
+            if not all(feature in data.columns for feature in features):
+                raise ValueError("Missing prepared features.")
+
             prepared_features = [
                 column for column in data.columns
                 if column in features

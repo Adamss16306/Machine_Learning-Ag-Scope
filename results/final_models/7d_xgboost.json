@@ -1,0 +1,62 @@
+{
+  "artifact_type": "final_deployment",
+  "model_name": "xgboost",
+  "horizon_days": 7,
+  "candidate_id": "xgb_07d_exp_forward",
+  "feature_set": "compact_plus_return133",
+  "features": [
+    "rsi_31",
+    "distance_sma_36",
+    "volatility_133",
+    "volume_relative_31",
+    "candle_body_1",
+    "simple_return_93",
+    "simple_return_133"
+  ],
+  "window_type": "expanding",
+  "window_start": "2015-01-01T00:00:00+00:00",
+  "training_cutoff": "2026-12-01T00:00:00+00:00",
+  "first_training_decision": "2015-01-01T00:00:00+00:00",
+  "last_training_decision": "2026-11-23T20:00:00+00:00",
+  "last_training_target": "2026-11-30T20:00:00+00:00",
+  "training_rows": 19022,
+  "training_up": 10031,
+  "training_down": 8991,
+  "best_params": {
+    "model__learning_rate": 0.03,
+    "model__max_depth": 4,
+    "model__n_estimators": 150
+  },
+  "best_cv_ba": 0.5303653965897116,
+  "best_cv_auc": 0.5428034646658739,
+  "n_cv_folds": 36,
+  "random_state": 42,
+  "selection_sha256": "86875bbd26637de43b893c93b2a42ed85663312bb98c02947563ce4d4800d749",
+  "dataset_sha256": "4e7fe37093b4513ee4f0d0525e0d0830addd5808eb70877b0ea13e28af8359e0",
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "python": "3.12.10",
+    "packages": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "scikit-learn": "1.10.0",
+      "xgboost": "3.4.1",
+      "joblib": "1.6.0"
+    }
+  },
+  "training_seconds": 1.336172199997236,
+  "train_only_preprocessing": true,
+  "hyperparameter_tuning": false,
+  "signature": "e29e9a6a91063955db1542a4901866e9dcc9eb09b5329e44101fac4f281b7bcf",
+  "verification": {
+    "file": "7d_xgboost.joblib",
+    "bytes": 69161,
+    "size_mib": 0.06595706939697266,
+    "sha256": "e90e83acb22e992d3854d41528f302c9703fa5645a0ecf2c1a16403b944e6b80",
+    "verification_rows": 32,
+    "predictions_match": true,
+    "scores_match": true,
+    "score_type": "probability"
+  }
+}
