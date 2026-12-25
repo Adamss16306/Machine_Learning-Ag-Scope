@@ -1,0 +1,245 @@
+{
+  "candidate_file": "..\\AgScope-Validation\\results\\summary\\feature_experiments\\tuning\\selected_candidates.csv",
+  "candidate_file_sha256": "53dc1e5d5f6f2bfce222e3879834ccdb84d848462d409273267792ad0c36df43",
+  "candidate_ids": [
+    "svm_01d_exp_compact",
+    "svm_01d_roll_compact",
+    "svm_07d_roll_compact",
+    "svm_07d_roll_forward",
+    "svm_30d_roll_compact",
+    "svm_30d_exp_compact"
+  ],
+  "completed_candidates": 6,
+  "completed_fits": 1498,
+  "config": {
+    "active_phase": "validation",
+    "baselines": [
+      "always_up"
+    ],
+    "data": {
+      "path": "data/raw/XAGUSD_H4.csv",
+      "timeframe": "H4",
+      "timestamp_unit": "ms"
+    },
+    "evaluation": {
+      "metrics": [
+        "accuracy",
+        "precision",
+        "recall",
+        "f1",
+        "balanced_accuracy",
+        "roc_auc"
+      ],
+      "primary_metric": "balanced_accuracy"
+    },
+    "experiments": {
+      "further_evaluation": {
+        "end_date": "2026-12-01",
+        "start_date": "2024-01-01"
+      },
+      "screening": {
+        "end_date": "2021-01-01",
+        "start_date": "2016-01-01"
+      },
+      "validation": {
+        "end_date": "2024-01-01",
+        "start_date": "2021-01-01"
+      }
+    },
+    "feature_experiments": {
+      "E01": {
+        "feature": "simple_return",
+        "periods": [
+          1,
+          2,
+          3,
+          6,
+          12,
+          18,
+          31,
+          62,
+          93,
+          124,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E02": {
+        "feature": "volatility",
+        "periods": [
+          3,
+          6,
+          12,
+          18,
+          31,
+          36,
+          62,
+          93,
+          124,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E03": {
+        "feature": "rsi",
+        "periods": [
+          6,
+          12,
+          14,
+          18,
+          31,
+          62
+        ],
+        "warmup_bars": 620
+      },
+      "E04": {
+        "feature": "candle_body",
+        "periods": [
+          1
+        ],
+        "warmup_bars": 133
+      },
+      "E05": {
+        "feature": "distance_sma",
+        "periods": [
+          6,
+          12,
+          18,
+          31,
+          36,
+          62,
+          93,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E06": {
+        "feature": "volume_relative",
+        "periods": [
+          6,
+          12,
+          18,
+          31,
+          36,
+          62,
+          133
+        ],
+        "warmup_bars": 133
+      },
+      "E07": {
+        "feature": "atr",
+        "periods": [
+          6,
+          12,
+          14,
+          18,
+          31,
+          36,
+          62,
+          133
+        ],
+        "warmup_bars": 1330
+      }
+    },
+    "features": {
+      "return_periods": [
+        1,
+        2,
+        3,
+        6,
+        12,
+        18,
+        31,
+        62,
+        93,
+        124,
+        133
+      ],
+      "warmup_bars": 133
+    },
+    "models": [
+      "naive_bayes",
+      "decision_tree",
+      "random_forest",
+      "xgboost",
+      "svm"
+    ],
+    "project": {
+      "name": "Ag-Scope Feature Experiments",
+      "random_state": 42
+    },
+    "results": {
+      "path": "results/summary/feature_experiments/validation/rolling"
+    },
+    "splitting": {
+      "first_test_date": "2016-01-01",
+      "purge_overlapping_labels": true,
+      "rolling_months": 12,
+      "start_date": "2015-01-01",
+      "step_months": 1,
+      "test_months": 1,
+      "window_types": [
+        "rolling"
+      ]
+    },
+    "targets": {
+      "horizons": [
+        1,
+        7,
+        30
+      ]
+    },
+    "training": {
+      "hyperparameter_tuning": false,
+      "n_jobs": 2
+    }
+  },
+  "cutoff": "2024-01-01T00:00:00+00:00",
+  "failed_candidates": [],
+  "feature_sets": {
+    "compact": [
+      "rsi_31",
+      "distance_sma_36",
+      "volatility_133",
+      "volume_relative_31",
+      "candle_body_1",
+      "simple_return_93"
+    ],
+    "compact_plus_return133": [
+      "rsi_31",
+      "distance_sma_36",
+      "volatility_133",
+      "volume_relative_31",
+      "candle_body_1",
+      "simple_return_93",
+      "simple_return_133"
+    ]
+  },
+  "git_revision": "90e1d623dd350de84f61381ef4e5b2dff870a5df",
+  "models": [
+    "svm"
+  ],
+  "n_jobs": 4,
+  "parameter_grids": {
+    "svm": {
+      "model__C": [
+        0.1,
+        1.0,
+        10.0
+      ],
+      "model__gamma": [
+        "scale",
+        0.01
+      ]
+    }
+  },
+  "planned_fits": 1498,
+  "protocol": "fixed_pre2024_walk_forward",
+  "random_state": 42,
+  "runtime_seconds": 601.8474618999753,
+  "selection": "pooled_ba_then_pooled_auc",
+  "source_signature": "1cd2f0eb2bef93a73228add52e99776870b83b5e95f4116945de89ef9d43b6f0",
+  "status": "completed",
+  "undefined_auc_folds": 140,
+  "undefined_ba_folds": 140
+}
